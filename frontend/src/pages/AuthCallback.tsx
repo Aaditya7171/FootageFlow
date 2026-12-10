@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import { CheckCircle, AlertCircle, Loader2 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import PasswordSetup from '../components/PasswordSetup';
+import { API_BASE_URL } from '../config/api';
 
 const AuthCallback: React.FC = () => {
   const [searchParams] = useSearchParams();
@@ -35,7 +36,7 @@ const AuthCallback: React.FC = () => {
         localStorage.setItem('token', token);
 
         // Fetch user profile to get email and check password setup status
-        const response = await fetch('/api/auth/me', {
+        const response = await fetch(`${API_BASE_URL}/api/auth/me`, {
           headers: {
             'Authorization': `Bearer ${token}`
           }
@@ -84,7 +85,7 @@ const AuthCallback: React.FC = () => {
     try {
       // Fetch updated user profile
       const token = localStorage.getItem('token');
-      const response = await fetch('/api/auth/me', {
+      const response = await fetch(`${API_BASE_URL}/api/auth/me`, {
         headers: {
           'Authorization': `Bearer ${token}`
         }

@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { Eye, EyeOff, Mail, Lock, User, ArrowRight, Loader2 } from 'lucide-react';
 import ForgotPassword from './ForgotPassword';
 import { firebaseAuthService } from '../services/firebaseAuth';
+import { API_BASE_URL } from '../config/api';
 
 interface AuthFormProps {
   mode: 'login' | 'signup';
@@ -45,7 +46,7 @@ const AuthFormSimple: React.FC<AuthFormProps> = ({ mode, onToggleMode, onSuccess
         }
 
         // Send to our backend
-        const response = await fetch('/api/auth/firebase/google', {
+        const response = await fetch(`${API_BASE_URL}/api/auth/firebase/google`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json'
@@ -79,7 +80,7 @@ const AuthFormSimple: React.FC<AuthFormProps> = ({ mode, onToggleMode, onSuccess
         }
 
         // Send to our backend with username
-        const response = await fetch('/api/auth/firebase/register', {
+        const response = await fetch(`${API_BASE_URL}/api/auth/firebase/register`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json'
@@ -131,7 +132,6 @@ const AuthFormSimple: React.FC<AuthFormProps> = ({ mode, onToggleMode, onSuccess
       }
 
       // Send to our backend
-      const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5175';
       const response = await fetch(`${API_BASE_URL}/api/auth/firebase/google`, {
         method: 'POST',
         headers: {

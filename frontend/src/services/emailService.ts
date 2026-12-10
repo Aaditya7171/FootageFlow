@@ -265,7 +265,7 @@ class EmailService {
             </div>
             
             <div class="cta">
-              <a href="${process.env.REACT_APP_FRONTEND_URL || window.location.origin}/dashboard" class="button">Start Creating Now →</a>
+              <a href="${import.meta.env.VITE_FRONTEND_URL || window.location.origin}/dashboard" class="button">Start Creating Now →</a>
             </div>
             
             <div class="message">

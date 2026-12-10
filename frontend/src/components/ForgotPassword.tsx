@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Mail, ArrowRight, ArrowLeft, Shield, Eye, EyeOff, Lock } from 'lucide-react';
+import { API_BASE_URL } from '../config/api';
 
 interface ForgotPasswordProps {
   onBack: () => void;
@@ -28,7 +29,7 @@ const ForgotPassword: React.FC<ForgotPasswordProps> = ({ onBack, onComplete }) =
     setSuccess('');
 
     try {
-      const response = await fetch('/api/auth/forgot-password', {
+      const response = await fetch(`${API_BASE_URL}/api/auth/forgot-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: formData.email })
@@ -56,7 +57,7 @@ const ForgotPassword: React.FC<ForgotPasswordProps> = ({ onBack, onComplete }) =
     setSuccess('');
 
     try {
-      const response = await fetch('/api/auth/reset-password', {
+      const response = await fetch(`${API_BASE_URL}/api/auth/reset-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

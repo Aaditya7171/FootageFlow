@@ -5,6 +5,7 @@ import { ArrowLeft, Video, Languages, Share2 } from 'lucide-react';
 import MultilingualTranscript from '../components/MultilingualTranscript';
 import LoadingSpinner from '../components/LoadingSpinner';
 import axios from 'axios';
+import { API_BASE_URL } from '../config/api';
 
 interface VideoData {
   id: string;
@@ -37,8 +38,6 @@ const VideoTranscript: React.FC = () => {
       setError(null);
 
       const token = localStorage.getItem('token');
-      const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5175';
-      
       const response = await axios.get(
         `${API_BASE_URL}/api/videos/${videoId}`,
         {

@@ -14,6 +14,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import EmailJSPasswordReset from '../components/EmailJSPasswordReset';
 import emailService from '../services/emailService';
+import { API_BASE_URL } from '../config/api';
 
 
 
@@ -71,7 +72,7 @@ const Settings: React.FC = () => {
 
     try {
       const token = localStorage.getItem('token');
-      const response = await fetch('/api/auth/change-password', {
+      const response = await fetch(`${API_BASE_URL}/api/auth/change-password`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -111,7 +112,7 @@ const Settings: React.FC = () => {
     setIsLoading(true);
     try {
       const token = localStorage.getItem('token');
-      const response = await fetch('/api/auth/delete-account', {
+      const response = await fetch(`${API_BASE_URL}/api/auth/delete-account`, {
         method: 'DELETE',
         headers: {
           'Authorization': `Bearer ${token}`
@@ -135,7 +136,7 @@ const Settings: React.FC = () => {
     setIsLoading(true);
     try {
       const token = localStorage.getItem('token');
-      await fetch('/api/auth/logout-all', {
+      await fetch(`${API_BASE_URL}/api/auth/logout-all`, {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${token}`

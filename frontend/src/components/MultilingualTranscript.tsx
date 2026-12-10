@@ -13,6 +13,7 @@ import {
   ChevronRight
 } from 'lucide-react';
 import axios from 'axios';
+import { API_BASE_URL } from '../config/api';
 
 interface Word {
   word: string;
@@ -83,8 +84,6 @@ const MultilingualTranscript: React.FC<MultilingualTranscriptProps> = ({
       setError(null);
 
       const token = localStorage.getItem('token');
-      const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5175';
-      
       const response = await axios.get(
         `${API_BASE_URL}/api/transcription/transcript-multilingual/${videoId}`,
         {

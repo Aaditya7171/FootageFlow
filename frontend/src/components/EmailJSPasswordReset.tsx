@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Mail, Lock, Eye, EyeOff, ArrowLeft, CheckCircle, AlertCircle } from 'lucide-react';
 import AnimatedButton from './AnimatedButton';
+import { API_BASE_URL } from '../config/api';
 
 interface EmailJSPasswordResetProps {
   isOpen: boolean;
@@ -36,7 +37,7 @@ const EmailJSPasswordReset: React.FC<EmailJSPasswordResetProps> = ({
 
     try {
       // First, verify the email exists in our system
-      const response = await fetch('/api/auth/forgot-password', {
+      const response = await fetch(`${API_BASE_URL}/api/auth/forgot-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: formData.email })
@@ -66,7 +67,7 @@ const EmailJSPasswordReset: React.FC<EmailJSPasswordResetProps> = ({
 
     try {
       // Verify OTP with backend
-      const response = await fetch('/api/auth/verify-reset-otp', {
+      const response = await fetch(`${API_BASE_URL}/api/auth/verify-reset-otp`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -108,7 +109,7 @@ const EmailJSPasswordReset: React.FC<EmailJSPasswordResetProps> = ({
     }
 
     try {
-      const response = await fetch('/api/auth/reset-password', {
+      const response = await fetch(`${API_BASE_URL}/api/auth/reset-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

@@ -17,6 +17,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useVideo } from '../contexts/VideoContext';
 import { useNavigate } from 'react-router-dom';
 import AnimatedButton from '../components/AnimatedButton';
+import { API_BASE_URL } from '../config/api';
 
 interface ProfileData {
   displayName: string;
@@ -73,8 +74,6 @@ const Profile: React.FC = () => {
         formData.append('image', file);
 
         const token = localStorage.getItem('token');
-        const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5175';
-
         const response = await fetch(`${API_BASE_URL}/api/upload/image`, {
           method: 'POST',
           headers: {
@@ -108,7 +107,6 @@ const Profile: React.FC = () => {
 
     try {
       const token = localStorage.getItem('token');
-      const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5175';
       const response = await fetch(`${API_BASE_URL}/api/auth/update-profile`, {
         method: 'PUT',
         headers: {

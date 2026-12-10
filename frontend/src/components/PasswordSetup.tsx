@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Eye, EyeOff, Lock, CheckCircle, AlertCircle, ArrowRight } from 'lucide-react';
+import { API_BASE_URL } from '../config/api';
 
 interface PasswordSetupProps {
   onComplete: () => void;
@@ -28,7 +29,7 @@ const PasswordSetup: React.FC<PasswordSetupProps> = ({ onComplete, onSkip }) => 
         throw new Error('Authentication token not found');
       }
 
-      const response = await fetch('/api/auth/setup-password', {
+      const response = await fetch(`${API_BASE_URL}/api/auth/setup-password`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
