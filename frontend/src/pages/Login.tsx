@@ -4,7 +4,6 @@ import { Video, Search, Sparkles } from 'lucide-react';
 import AuthFormSimple from '../components/AuthFormSimple';
 import { useAuth } from '../contexts/AuthContext';
 
-const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5174';
 
 const Login: React.FC = () => {
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');

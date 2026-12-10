@@ -41,6 +41,8 @@ export class FirebaseAuthService {
 
     try {
       console.log('🔐 Starting Google sign-in...');
+      console.log('   Firebase Auth Domain:', auth.app.options.authDomain);
+      console.log('   Firebase Project ID:', auth.app.options.projectId);
 
       // Configure provider with additional settings
       googleProvider.setCustomParameters({

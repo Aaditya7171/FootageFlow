@@ -74,6 +74,7 @@ const MultilingualTranscript: React.FC<MultilingualTranscriptProps> = ({
 
   useEffect(() => {
     fetchTranscriptions();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [videoId]);
 
   const fetchTranscriptions = async () => {
@@ -82,7 +83,7 @@ const MultilingualTranscript: React.FC<MultilingualTranscriptProps> = ({
       setError(null);
 
       const token = localStorage.getItem('token');
-      const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5174';
+      const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5175';
       
       const response = await axios.get(
         `${API_BASE_URL}/api/transcription/transcript-multilingual/${videoId}`,

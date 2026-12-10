@@ -41,6 +41,23 @@ class AuthService {
     return validator.isEmail(email);
   }
 
+  // Generate OTP
+  generateOTP() {
+    return Math.floor(100000 + Math.random() * 900000).toString();
+  }
+
+  // Find user by email
+  async findUserByEmail(email) {
+    try {
+      return await prisma.user.findUnique({
+        where: { email: email.toLowerCase() }
+      });
+    } catch (error) {
+      console.error('Find user by email error:', error);
+      return null;
+    }
+  }
+
   // Validate password strength
   validatePassword(password) {
     const minLength = 8;
@@ -296,66 +313,7 @@ class AuthService {
     }
   }
 
-  // Setup password for OAuth users
-  async setupPassword(userId, passwordData) {
-    const { password, confirmPassword } = passwordData;
 
-    try {
-      // Validation
-      if (!password || !confirmPassword) {
-        throw new Error('Password and confirmation are required');
-      }
-
-      if (password !== confirmPassword) {
-        throw new Error('Passwords do not match');
-      }
-
-      const passwordValidation = this.validatePassword(password);
-      if (!passwordValidation.isValid) {
-        const errors = [];
-        if (passwordValidation.errors.minLength) errors.push('at least 8 characters');
-        if (passwordValidation.errors.hasUpperCase) errors.push('one uppercase letter');
-        if (passwordValidation.errors.hasLowerCase) errors.push('one lowercase letter');
-        if (passwordValidation.errors.hasNumbers) errors.push('one number');
-
-        throw new Error(`Password must contain ${errors.join(', ')}`);
-      }
-
-      // Get user
-      const user = await prisma.user.findUnique({
-        where: { id: userId }
-      });
-
-      if (!user) {
-        throw new Error('User not found');
-      }
-
-      if (user.password) {
-        throw new Error('Password is already set for this account');
-      }
-
-      // Hash password
-      const hashedPassword = await this.hashPassword(password);
-
-      // Update user
-      await prisma.user.update({
-        where: { id: userId },
-        data: {
-          password: hashedPassword,
-          needsPasswordSetup: false
-        }
-      });
-
-      // Password setup notification is now handled by frontend EmailJS service
-      console.log('✅ Password setup completed for user:', user.email);
-
-      return { success: true, message: 'Password setup completed successfully' };
-
-    } catch (error) {
-      console.error('Setup password error:', error);
-      throw error;
-    }
-  }
 
   // Send forgot password OTP
   async sendForgotPasswordOTP(email) {

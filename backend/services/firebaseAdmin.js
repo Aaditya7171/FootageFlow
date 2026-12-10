@@ -3,10 +3,16 @@ const admin = require('firebase-admin');
 // Initialize Firebase Admin SDK
 if (!admin.apps.length) {
   try {
+    console.log('🔧 Initializing Firebase Admin...');
+    console.log('   Project ID:', process.env.FIREBASE_PROJECT_ID || 'footageflow-151b6');
+    console.log('   Client Email:', process.env.FIREBASE_CLIENT_EMAIL ? 'Set' : 'Missing');
+    console.log('   Private Key:', process.env.FIREBASE_PRIVATE_KEY ? 'Set' : 'Missing');
+
     // Check if we have proper Firebase credentials
     const hasValidCredentials =
       process.env.FIREBASE_PRIVATE_KEY &&
       process.env.FIREBASE_CLIENT_EMAIL &&
+      process.env.FIREBASE_PROJECT_ID &&
       !process.env.FIREBASE_PRIVATE_KEY.includes('YOUR_PRIVATE_KEY_HERE');
 
     if (hasValidCredentials) {
@@ -17,10 +23,21 @@ if (!admin.apps.length) {
           clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
           privateKey: process.env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, '\n'),
         }),
-        projectId: process.env.FIREBASE_PROJECT_ID || 'footageflow-151b6',
+        projectId: process.env.FIREBASE_PROJECT_ID,
       });
       console.log('🔥 Firebase Admin initialized with service account');
+
+      // Test the connection
+      admin.auth().createCustomToken('test-connection')
+        .then(() => {
+          console.log('✅ Firebase Admin connection test successful');
+        })
+        .catch((error) => {
+          console.error('❌ Firebase Admin connection test failed:', error.message);
+        });
+
     } else {
+      console.log('⚠️ Firebase credentials incomplete, initializing with limited functionality');
       // Fallback: Initialize without credentials (limited functionality)
       admin.initializeApp({
         projectId: process.env.FIREBASE_PROJECT_ID || 'footageflow-151b6',
@@ -29,10 +46,17 @@ if (!admin.apps.length) {
     }
   } catch (error) {
     console.error('❌ Firebase Admin initialization failed:', error.message);
+    console.error('   Error details:', error);
+
     // Initialize with minimal config as fallback
-    admin.initializeApp({
-      projectId: process.env.FIREBASE_PROJECT_ID || 'footageflow-151b6',
-    });
+    try {
+      admin.initializeApp({
+        projectId: process.env.FIREBASE_PROJECT_ID || 'footageflow-151b6',
+      });
+      console.log('🔄 Firebase Admin initialized with minimal config as fallback');
+    } catch (fallbackError) {
+      console.error('❌ Even fallback initialization failed:', fallbackError.message);
+    }
   }
 }
 
@@ -45,8 +69,12 @@ class FirebaseAdminService {
   async verifyIdToken(idToken) {
     try {
       console.log('🔍 Attempting to verify Firebase ID token...');
+      console.log('   Token length:', idToken ? idToken.length : 'null');
+
       const decodedToken = await this.auth.verifyIdToken(idToken);
       console.log('✅ Firebase ID token verified successfully');
+      console.log('   User UID:', decodedToken.uid);
+      console.log('   User Email:', decodedToken.email);
 
       return {
         uid: decodedToken.uid,
@@ -58,14 +86,23 @@ class FirebaseAdminService {
       };
     } catch (error) {
       console.error('❌ Error verifying Firebase ID token:', error.message);
+      console.error('   Error code:', error.code);
+      console.error('   Error details:', error);
 
-      // If Firebase Admin is not properly configured, provide a fallback
-      if (error.code === 'auth/project-not-found' || error.message.includes('credential')) {
-        console.log('⚠️ Firebase Admin not properly configured, using fallback authentication');
-        throw new Error('Firebase authentication not configured. Please use Google OAuth instead.');
+      // Provide specific error messages based on error type
+      if (error.code === 'auth/project-not-found') {
+        throw new Error('Firebase project not found. Please check project configuration.');
+      } else if (error.code === 'auth/invalid-credential') {
+        throw new Error('Invalid Firebase credentials. Please check service account configuration.');
+      } else if (error.code === 'auth/argument-error') {
+        throw new Error('Invalid ID token format. Please try signing in again.');
+      } else if (error.message.includes('credential')) {
+        throw new Error('Firebase authentication not configured. Please check server configuration.');
+      } else if (error.message.includes('network')) {
+        throw new Error('Network error connecting to Firebase. Please try again.');
       }
 
-      throw new Error(`Invalid Firebase token: ${error.message}`);
+      throw new Error(`Firebase token verification failed: ${error.message}`);
     }
   }
 

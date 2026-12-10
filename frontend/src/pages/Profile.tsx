@@ -73,7 +73,7 @@ const Profile: React.FC = () => {
         formData.append('image', file);
 
         const token = localStorage.getItem('token');
-        const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5174';
+        const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5175';
 
         const response = await fetch(`${API_BASE_URL}/api/upload/image`, {
           method: 'POST',
@@ -108,7 +108,7 @@ const Profile: React.FC = () => {
 
     try {
       const token = localStorage.getItem('token');
-      const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5174';
+      const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5175';
       const response = await fetch(`${API_BASE_URL}/api/auth/update-profile`, {
         method: 'PUT',
         headers: {

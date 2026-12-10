@@ -32,7 +32,7 @@ const AuthFormSimple: React.FC<AuthFormProps> = ({ mode, onToggleMode, onSuccess
     try {
       if (mode === 'login') {
         // Firebase email/password login
-        const user = await firebaseAuthService.signInWithEmail(
+        await firebaseAuthService.signInWithEmail(
           formData.emailOrUsername,
           formData.password
         );
@@ -66,7 +66,7 @@ const AuthFormSimple: React.FC<AuthFormProps> = ({ mode, onToggleMode, onSuccess
         onSuccess(data.user, data.token);
       } else {
         // Firebase email/password registration
-        const user = await firebaseAuthService.createAccountWithEmail(
+        await firebaseAuthService.createAccountWithEmail(
           formData.email,
           formData.password
         );
@@ -121,7 +121,7 @@ const AuthFormSimple: React.FC<AuthFormProps> = ({ mode, onToggleMode, onSuccess
       setError('');
 
       // Sign in with Firebase Google
-      const { user, isNewUser } = await firebaseAuthService.signInWithGoogle();
+      await firebaseAuthService.signInWithGoogle();
 
       // Get Firebase ID token
       const idToken = await firebaseAuthService.getIdToken();
@@ -131,7 +131,7 @@ const AuthFormSimple: React.FC<AuthFormProps> = ({ mode, onToggleMode, onSuccess
       }
 
       // Send to our backend
-      const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5174';
+      const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5175';
       const response = await fetch(`${API_BASE_URL}/api/auth/firebase/google`, {
         method: 'POST',
         headers: {
@@ -149,6 +149,13 @@ const AuthFormSimple: React.FC<AuthFormProps> = ({ mode, onToggleMode, onSuccess
       // Store token and user data
       localStorage.setItem('token', data.token);
       localStorage.setItem('user', JSON.stringify(data.user));
+
+      // Check if user needs password setup
+      if (data.user.needsPasswordSetup) {
+        // Redirect to password setup
+        window.location.href = '/password-setup';
+        return;
+      }
 
       // Call success callback
       onSuccess(data.user, data.token);

@@ -13,6 +13,7 @@ import VideoTranscript from './pages/VideoTranscript';
 import Settings from './pages/Settings';
 import Layout from './components/Layout';
 import LoadingSpinner from './components/LoadingSpinner';
+import PasswordSetup from './components/PasswordSetup';
 import './components/lightswind.css';
 
 // Protected Route Component
@@ -70,6 +71,15 @@ function App() {
                 }
               />
               <Route path="/auth/callback" element={<AuthCallback />} />
+              <Route
+                path="/password-setup"
+                element={
+                  <PasswordSetup
+                    onComplete={() => window.location.href = '/dashboard'}
+                    onSkip={() => window.location.href = '/dashboard'}
+                  />
+                }
+              />
 
               {/* Protected Routes */}
               <Route

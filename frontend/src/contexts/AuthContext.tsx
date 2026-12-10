@@ -22,7 +22,7 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5174';
+const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5175';
 
 // Configure axios defaults
 axios.defaults.baseURL = API_BASE_URL;
@@ -117,7 +117,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setUser(null);
     
     // Optional: Call backend logout endpoint
-    axios.post('/auth/logout').catch(console.error);
+    axios.post('/api/auth/logout').catch(console.error);
   };
 
   const refreshUser = async () => {

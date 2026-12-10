@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Mail, Lock, Eye, EyeOff, ArrowLeft, CheckCircle, AlertCircle } from 'lucide-react';
 import AnimatedButton from './AnimatedButton';
-import emailService from '../services/emailService';
 
 interface EmailJSPasswordResetProps {
   isOpen: boolean;

@@ -91,8 +91,8 @@ router.post('/firebase/google', async (req, res) => {
 
     console.log('✅ Firebase Google OAuth successful for:', user.email);
 
-    // Send welcome email for new users
-    if (user.isNewUser) {
+    // Send welcome email for new users (if user was just created)
+    if (user.createdAt && new Date() - new Date(user.createdAt) < 60000) { // Created within last minute
       try {
         await emailService.sendWelcomeEmail(user.email, user.name);
         console.log('📧 Welcome email sent to new user:', user.email);
@@ -118,18 +118,37 @@ router.post('/firebase/google', async (req, res) => {
   } catch (error) {
     console.error('❌ Firebase Google OAuth failed:', error.message);
 
-    // If Firebase is not configured, suggest using regular Google OAuth
+    // Provide specific error messages for common Firebase issues
+    if (error.message.includes('identity-toolkit-api-has-not-been-used')) {
+      return res.status(503).json({
+        success: false,
+        error: 'Firebase Identity Toolkit API is not enabled. Please enable it in Google Cloud Console.',
+        details: 'Visit https://console.developers.google.com/apis/api/identitytoolkit.googleapis.com/overview?project=footageflow-151b6 to enable the API.',
+        code: 'IDENTITY_TOOLKIT_DISABLED'
+      });
+    }
+
     if (error.message.includes('Firebase authentication not configured')) {
       return res.status(503).json({
         success: false,
-        error: 'Firebase authentication not configured. Please use Google OAuth instead.',
-        suggestion: 'Try using the Google OAuth button instead.'
+        error: 'Firebase authentication not configured. Please check server configuration.',
+        suggestion: 'Contact administrator to configure Firebase credentials.',
+        code: 'FIREBASE_NOT_CONFIGURED'
+      });
+    }
+
+    if (error.message.includes('Invalid Firebase token')) {
+      return res.status(401).json({
+        success: false,
+        error: 'Invalid authentication token. Please try signing in again.',
+        code: 'INVALID_TOKEN'
       });
     }
 
     res.status(500).json({
       success: false,
-      error: error.message || 'Authentication failed'
+      error: error.message || 'Authentication failed',
+      code: 'AUTH_FAILED'
     });
   }
 });
@@ -182,6 +201,7 @@ router.post('/firebase/register', async (req, res) => {
         id: user.id,
         email: user.email,
         name: user.name,
+        username: user.username,
         avatar: user.avatar,
         needsPasswordSetup: user.needsPasswordSetup
       },
@@ -191,9 +211,20 @@ router.post('/firebase/register', async (req, res) => {
 
   } catch (error) {
     console.error('❌ Firebase email/password registration failed:', error.message);
+    
+    // Provide specific error messages
+    if (error.message.includes('identity-toolkit-api-has-not-been-used')) {
+      return res.status(503).json({
+        success: false,
+        error: 'Firebase Identity Toolkit API is not enabled. Please enable it in Google Cloud Console.',
+        details: 'Visit https://console.developers.google.com/apis/api/identitytoolkit.googleapis.com/overview?project=footageflow-151b6 to enable the API.',
+        code: 'IDENTITY_TOOLKIT_DISABLED'
+      });
+    }
+
     res.status(400).json({
       success: false,
-      error: error.message
+      error: error.message || 'Registration failed'
     });
   }
 });
@@ -306,11 +337,20 @@ router.post('/setup-password', authenticateToken, async (req, res) => {
 // Forgot password - send OTP
 router.post('/forgot-password', async (req, res) => {
   try {
-    console.log('🔑 Forgot password request for:', req.body.email);
+    const { email } = req.body;
 
-    const result = await authService.sendPasswordResetOTP(req.body.email);
+    if (!email) {
+      return res.status(400).json({
+        success: false,
+        error: 'Email is required'
+      });
+    }
 
-    console.log('✅ Password reset OTP sent to:', req.body.email);
+    console.log('🔑 Forgot password request for:', email);
+
+    const result = await authService.sendPasswordResetOTP(email);
+
+    console.log('✅ Password reset OTP sent to:', email);
     res.json(result);
 
   } catch (error) {
@@ -413,43 +453,9 @@ router.get('/check-email/:email', async (req, res) => {
 
 
 
-// Setup password for OAuth users
-router.post('/setup-password', authenticateToken, async (req, res) => {
-  try {
-    console.log('🔒 Password setup attempt for user:', req.user.userId);
 
-    const result = await authService.setupPassword(req.user.userId, req.body);
 
-    console.log('✅ Password setup successful for user:', req.user.userId);
-    res.json(result);
 
-  } catch (error) {
-    console.error('❌ Password setup failed:', error.message);
-    res.status(400).json({
-      success: false,
-      error: error.message
-    });
-  }
-});
-
-// Send forgot password OTP
-router.post('/forgot-password', async (req, res) => {
-  try {
-    console.log('📧 Forgot password OTP request for:', req.body.email);
-
-    const result = await authService.sendForgotPasswordOTP(req.body.email);
-
-    console.log('✅ Forgot password OTP sent to:', req.body.email);
-    res.json(result);
-
-  } catch (error) {
-    console.error('❌ Forgot password OTP failed:', error.message);
-    res.status(400).json({
-      success: false,
-      error: error.message
-    });
-  }
-});
 
 // Verify OTP without resetting password
 router.post('/verify-reset-otp', async (req, res) => {
@@ -606,52 +612,7 @@ router.get('/me', authenticateToken, async (req, res) => {
   }
 });
 
-// Forgot Password - Send OTP
-router.post('/forgot-password', async (req, res) => {
-  try {
-    const { email } = req.body;
 
-    if (!email) {
-      return res.status(400).json({
-        success: false,
-        error: 'Email is required'
-      });
-    }
-
-    console.log('🔐 Forgot password request for:', email);
-
-    // Check if user exists
-    const user = await authService.findUserByEmail(email);
-    if (!user) {
-      // Don't reveal if user exists or not for security
-      return res.json({
-        success: true,
-        message: 'If an account with this email exists, you will receive an OTP shortly.'
-      });
-    }
-
-    // Generate and store OTP
-    const otp = emailService.generateOTP();
-    emailService.storeOTP(email, otp);
-
-    // Send OTP email
-    await emailService.sendOTPEmail(email, user.name, otp);
-
-    console.log('📧 OTP sent to:', email);
-
-    res.json({
-      success: true,
-      message: 'OTP sent to your email address'
-    });
-
-  } catch (error) {
-    console.error('❌ Forgot password failed:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to process forgot password request'
-    });
-  }
-});
 
 // Verify OTP
 router.post('/verify-otp', async (req, res) => {

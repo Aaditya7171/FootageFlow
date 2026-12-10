@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ArrowLeft, Video, Languages, Download, Share2 } from 'lucide-react';
+import { ArrowLeft, Video, Languages, Share2 } from 'lucide-react';
 import MultilingualTranscript from '../components/MultilingualTranscript';
 import LoadingSpinner from '../components/LoadingSpinner';
 import axios from 'axios';
@@ -28,6 +28,7 @@ const VideoTranscript: React.FC = () => {
     if (videoId) {
       fetchVideoData();
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [videoId]);
 
   const fetchVideoData = async () => {
@@ -36,7 +37,7 @@ const VideoTranscript: React.FC = () => {
       setError(null);
 
       const token = localStorage.getItem('token');
-      const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5174';
+      const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5175';
       
       const response = await axios.get(
         `${API_BASE_URL}/api/videos/${videoId}`,

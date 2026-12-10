@@ -11,7 +11,6 @@ const AuthCallback: React.FC = () => {
   const { login } = useAuth();
   const [status, setStatus] = useState<'loading' | 'success' | 'error' | 'password-setup'>('loading');
   const [error, setError] = useState('');
-  const [userEmail, setUserEmail] = useState('');
 
   useEffect(() => {
     const handleCallback = async () => {
@@ -48,8 +47,6 @@ const AuthCallback: React.FC = () => {
 
         const data = await response.json();
         const user = data.user;
-
-        setUserEmail(user.email);
 
         if (needsPasswordSetup || user.needsPasswordSetup) {
           setStatus('password-setup');
