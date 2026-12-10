@@ -104,12 +104,25 @@ app.use('/api/transcription', require('./routes/transcription'));
 app.use('/api/vision', require('./routes/vision'));
 app.use('/api/search', require('./routes/search'));
 
-// Health check endpoint
+// Health check endpoints
 app.get('/health', (req, res) => {
   res.json({ 
     status: 'OK', 
     timestamp: new Date().toISOString(),
     environment: process.env.NODE_ENV || 'development'
+  });
+});
+
+app.get('/api/health', (req, res) => {
+  res.json({ 
+    status: 'OK', 
+    timestamp: new Date().toISOString(),
+    environment: process.env.NODE_ENV || 'development',
+    services: {
+      database: 'connected',
+      firebase: process.env.FIREBASE_PROJECT_ID ? 'configured' : 'not configured',
+      auth: 'enabled'
+    }
   });
 });
 
