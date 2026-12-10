@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Sparkles, Wand2, Play, Clock, CheckCircle, AlertCircle, RefreshCw, Video, Users, BookOpen, Trash2, Eye } from 'lucide-react';
+import { Sparkles, Wand2, Play, Clock, CheckCircle, AlertCircle, RefreshCw, Video, Users, BookOpen, Eye } from 'lucide-react';
 import AnimatedButton from './AnimatedButton';
 import VideoSelector from './VideoSelector';
 import StoryModal from './StoryModal';
@@ -53,7 +53,6 @@ const StoryGenerator: React.FC<StoryGeneratorProps> = ({ onStoryGenerated }) => 
   const [isGenerating, setIsGenerating] = useState(false);
   const [stories, setStories] = useState<Story[]>([]);
   const [suggestions, setSuggestions] = useState<string[]>([]);
-  const [loading, setLoading] = useState(false);
   const [generationProgress, setGenerationProgress] = useState(0);
   const [estimatedTime, setEstimatedTime] = useState(0);
   const [currentStep, setCurrentStep] = useState('');
@@ -66,10 +65,12 @@ const StoryGenerator: React.FC<StoryGeneratorProps> = ({ onStoryGenerated }) => 
   useEffect(() => {
     fetchStories();
     fetchSuggestions();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     fetchSuggestions();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storyType]);
 
   const fetchStories = async () => {

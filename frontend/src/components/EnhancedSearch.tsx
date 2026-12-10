@@ -113,9 +113,8 @@ const EnhancedSearch: React.FC<EnhancedSearchProps> = ({ onResultSelect }) => {
     <div ref={searchRef} className="relative w-full max-w-2xl">
       {/* Search Input */}
       <motion.div
-        className={`relative spotlight transition-all duration-300 ${
-          isExpanded ? 'shadow-lg' : 'shadow-md'
-        }`}
+        className={`relative spotlight transition-all duration-300 ${isExpanded ? 'shadow-lg' : 'shadow-md'
+          }`}
         animate={{ scale: isExpanded ? 1.02 : 1 }}
       >
         <div className="relative">
@@ -129,7 +128,7 @@ const EnhancedSearch: React.FC<EnhancedSearchProps> = ({ onResultSelect }) => {
             onFocus={handleInputFocus}
             className="w-full pl-12 pr-20 py-4 bg-white border-2 border-neutral-300 rounded-full text-lg focus:outline-none focus:border-primary-500 transition-all duration-300"
           />
-          
+
           <div className="absolute right-2 top-1/2 transform -translate-y-1/2 flex items-center space-x-2">
             {query && (
               <motion.button
@@ -141,14 +140,13 @@ const EnhancedSearch: React.FC<EnhancedSearchProps> = ({ onResultSelect }) => {
                 <X className="w-4 h-4" />
               </motion.button>
             )}
-            
+
             <motion.button
               onClick={() => setShowFilters(!showFilters)}
-              className={`p-2 rounded-full transition-all duration-200 ${
-                showFilters 
-                  ? 'bg-primary-500 text-white' 
+              className={`p-2 rounded-full transition-all duration-200 ${showFilters
+                  ? 'bg-primary-500 text-white'
                   : 'text-neutral-700 hover:bg-neutral-100'
-              }`}
+                }`}
               whileHover={{ scale: 1.1 }}
               whileTap={{ scale: 0.9 }}
             >
@@ -186,11 +184,10 @@ const EnhancedSearch: React.FC<EnhancedSearchProps> = ({ onResultSelect }) => {
                   <motion.button
                     key={type.value}
                     onClick={() => setSelectedType(type.value)}
-                    className={`flex items-center space-x-2 px-3 py-2 rounded-full text-sm transition-all duration-200 ${
-                      selectedType === type.value
+                    className={`flex items-center space-x-2 px-3 py-2 rounded-full text-sm transition-all duration-200 ${selectedType === type.value
                         ? 'bg-primary-500 text-white'
                         : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
-                    }`}
+                      }`}
                     whileHover={{ scale: 1.05 }}
                     whileTap={{ scale: 0.95 }}
                   >
@@ -263,7 +260,7 @@ const EnhancedSearch: React.FC<EnhancedSearchProps> = ({ onResultSelect }) => {
                         )}
                       </div>
                     </div>
-                    
+
                     {result.description && (
                       <p className="text-sm text-neutral-700 truncate mb-2">{result.description}</p>
                     )}

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ArrowLeft, Play, Tag as TagIcon, Clock, Download, Share, Trash2 } from 'lucide-react';
+import { Play, Tag as TagIcon, Clock, Download, Share, Trash2 } from 'lucide-react';
 import { useVideo } from '../contexts/VideoContext';
 import LoadingSpinner from '../components/LoadingSpinner';
 import type { Video, Tag } from '../contexts/VideoContext';

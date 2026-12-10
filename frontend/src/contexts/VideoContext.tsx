@@ -73,6 +73,7 @@ export const VideoProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     }, 120000); // 2 minutes instead of 30 seconds
 
     return () => clearInterval(interval);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [videos, uploadingVideos.size]);
 
   const fetchVideos = useCallback(async () => {
@@ -175,6 +176,7 @@ export const VideoProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     } finally {
       setLoading(false);
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const deleteVideo = useCallback(async (id: string) => {

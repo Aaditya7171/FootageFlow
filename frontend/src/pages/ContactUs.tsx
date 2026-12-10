@@ -70,7 +70,6 @@ const ContactUs: React.FC = () => {
 
     if (currentRating <= 4) {
       // Red to yellow gradient (1-4 stars)
-      const intensity = currentRating / 4;
       return `bg-gradient-to-r from-red-500 to-yellow-500 text-white`;
     } else if (currentRating <= 7) {
       // Yellow (5-7 stars)

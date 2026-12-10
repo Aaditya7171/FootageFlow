@@ -4,20 +4,6 @@ import { X, Check, Play, Clock, Tag, CheckCircle2 } from 'lucide-react';
 import { useVideo } from '../contexts/VideoContext';
 import AnimatedButton from './AnimatedButton';
 
-interface Video {
-  id: string;
-  title: string;
-  thumbnailUrl?: string;
-  duration?: number;
-  transcriptionStatus: string;
-  visionStatus: string;
-  tags: Array<{
-    label: string;
-    confidence: number;
-  }>;
-  uploadDate: string;
-}
-
 interface VideoSelectorProps {
   isOpen: boolean;
   onClose: () => void;

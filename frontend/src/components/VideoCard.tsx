@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Play, Clock, Tag, Eye, MoreVertical, Trash2, Edit, Languages, CheckCircle, Loader2, AlertCircle } from 'lucide-react';
+import { Play, Clock, Tag, Eye, MoreVertical, Trash2, CheckCircle, Loader2, AlertCircle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useVideo } from '../contexts/VideoContext';
 

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../contexts/AuthContext';
-import { LogOut, User, Settings, MessageSquare, Home, Menu, X, ChevronDown, ArrowLeft } from 'lucide-react';
+import { LogOut, User, Settings, MessageSquare, Menu, X, ChevronDown, ArrowLeft } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
 
 interface LayoutProps {

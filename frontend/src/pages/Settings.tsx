@@ -1,10 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import {
-  Lock,
   X,
-  Eye,
-  EyeOff,
   Trash2,
   LogOut,
   CheckCircle,
@@ -12,7 +9,6 @@ import {
   Mail,
   Key,
   Shield,
-  Home
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useNavigate } from 'react-router-dom';
@@ -40,12 +36,6 @@ const Settings: React.FC = () => {
     confirmPassword: ''
   });
 
-  const [showPasswords, setShowPasswords] = useState({
-    current: false,
-    new: false,
-    confirm: false
-  });
-
   const [isLoading, setIsLoading] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -56,10 +46,6 @@ const Settings: React.FC = () => {
   const [otp, setOtp] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
-
-
-  // Check if user has password (not OAuth-only)
-  const hasPassword = user?.provider !== 'firebase-google' || (user as any)?.needsPasswordSetup === false;
 
   useEffect(() => {
     if (!user) {
