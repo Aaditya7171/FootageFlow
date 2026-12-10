@@ -30,7 +30,7 @@ router.get('/', authenticateToken, async (req, res) => {
     if (type === 'all' || type === 'transcripts') {
       try {
         const transcriptResults = await transcriptionService.searchTranscripts(searchQuery);
-        results.transcripts = transcriptResults.filter(result => 
+        results.transcripts = transcriptResults.filter(result =>
           result.video && result.video.userId === req.user.userId
         );
       } catch (error) {
@@ -42,7 +42,7 @@ router.get('/', authenticateToken, async (req, res) => {
     if (type === 'all' || type === 'tags') {
       try {
         const tagResults = await visionService.searchByTags(searchQuery);
-        results.tags = tagResults.filter(result => 
+        results.tags = tagResults.filter(result =>
           result.video && result.video.userId === req.user.userId
         );
       } catch (error) {
@@ -155,11 +155,11 @@ router.get('/', authenticateToken, async (req, res) => {
       .sort((a, b) => {
         // Sort by number of match types (more matches = higher relevance)
         const aScore = (a.matches.transcripts.length > 0 ? 1 : 0) +
-                      (a.matches.tags.length > 0 ? 1 : 0) +
-                      (a.matches.titleDescription ? 1 : 0);
+          (a.matches.tags.length > 0 ? 1 : 0) +
+          (a.matches.titleDescription ? 1 : 0);
         const bScore = (b.matches.transcripts.length > 0 ? 1 : 0) +
-                      (b.matches.tags.length > 0 ? 1 : 0) +
-                      (b.matches.titleDescription ? 1 : 0);
+          (b.matches.tags.length > 0 ? 1 : 0) +
+          (b.matches.titleDescription ? 1 : 0);
         return bScore - aScore;
       });
 
