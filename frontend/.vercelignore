@@ -2,10 +2,9 @@
 node_modules
 
 # Environment files
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+.env
+.env.*
+!.env.example
 
 # Logs
 npm-debug.log*
@@ -25,8 +24,9 @@ Thumbs.db
 # Test coverage
 coverage
 
-# Build artifacts (keep build folder for deployment)
-# build
+# Build artifacts
+build/
+dist/
 
 # Source maps (if not needed)
 *.map

@@ -19,7 +19,7 @@ Transform your videos with artificial intelligence. FootageFlow is a cutting-edg
 - AssemblyAI
 
 ### Frontend
-- React with TypeScript
+- React 18 with TypeScript and Vite
 - Tailwind CSS
 - Framer Motion
 - React Router
@@ -28,9 +28,14 @@ Transform your videos with artificial intelligence. FootageFlow is a cutting-edg
 ## Quick Start
 
 ### Prerequisites
-- Node.js 18+
-- npm 8+
+- Node.js 24.x and its bundled npm
 - Modern web browser (Chrome, Firefox, Safari, Edge)
+
+### Frontend
+
+Run `npm ci` and `npm run dev` from `frontend/`. Vite serves the app on port `5173` and proxies `/api` to the backend on port `5175` by default. Set `API_PROXY_TARGET` in `frontend/.env.local` if your backend uses a different origin.
+
+Use `VITE_FIREBASE_*` for the Firebase web configuration. For Vercel, set the root directory to `frontend` and configure `VITE_API_URL` with the deployed backend origin alongside the Firebase settings. `npm run build` type-checks the app and writes the production bundle to `frontend/dist/`.
 
 ## API Endpoints
 
