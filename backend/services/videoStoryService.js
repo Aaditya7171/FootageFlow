@@ -7,7 +7,7 @@ const prisma = new PrismaClient();
 class VideoStoryService {
   constructor() {
     this.geminiApiKey = process.env.GEMINI_API_KEY;
-    this.geminiUrl = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent';
+    this.geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite'}:generateContent`;
     
     if (!this.geminiApiKey) {
       console.log('⚠️ Gemini API key not found. Video story generation will be disabled.');
