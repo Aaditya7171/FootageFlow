@@ -179,7 +179,8 @@ class EmailService {
       return { success: false, skipped: true };
     }
 
-    const ratingStars = '⭐'.repeat(rating) + '☆'.repeat(5 - rating);
+    const safeRating = Math.max(0, Math.min(10, Math.round(Number(rating) || 0)));
+    const ratingStars = '⭐'.repeat(safeRating) + '☆'.repeat(10 - safeRating);
     const currentDate = new Date().toISOString();
 
     if (this.sendGridApiKey) {
