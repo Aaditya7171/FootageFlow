@@ -30,3 +30,8 @@ Thumbs.db
 .vscode/
 .idea/
 *.swp
+
+Upgrade_Plan.md
+instructions.md
+output/
+temp/
