@@ -16,13 +16,16 @@ interface Story {
   description?: string;
   videoUrl?: string;
   isVideoGenerated?: boolean;
+  renderError?: string | null;
+  renderWarning?: string | null;
   estimatedDuration?: number;
   generatedAt?: string;
   storyPlan?: {
     title: string;
     description: string;
     segments: Array<{
-      order: number;
+      order?: number;
+      videoId?: string;
       startTime: number;
       endTime: number;
       description: string;
@@ -46,9 +49,13 @@ interface Story {
 
 interface StoryGeneratorProps {
   onStoryGenerated?: (story: Story) => void;
+  showStoriesList?: boolean;
 }
 
-const StoryGenerator: React.FC<StoryGeneratorProps> = ({ onStoryGenerated }) => {
+const StoryGenerator: React.FC<StoryGeneratorProps> = ({
+  onStoryGenerated,
+  showStoriesList = false,
+}) => {
   const [prompt, setPrompt] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
   const [stories, setStories] = useState<Story[]>([]);
@@ -61,6 +68,7 @@ const StoryGenerator: React.FC<StoryGeneratorProps> = ({ onStoryGenerated }) => 
   const [storyType, setStoryType] = useState<'text' | 'video'>('text');
   const [selectedStory, setSelectedStory] = useState<Story | null>(null);
   const [isStoryModalOpen, setIsStoryModalOpen] = useState(false);
+  const [retryingStoryId, setRetryingStoryId] = useState<string | null>(null);
 
   useEffect(() => {
     fetchStories();
@@ -131,8 +139,8 @@ const StoryGenerator: React.FC<StoryGeneratorProps> = ({ onStoryGenerated }) => 
       const progressInterval = setInterval(() => {
         setGenerationProgress(prev => {
           if (prev < 90) {
-            const increment = Math.random() * 15 + 5; // 5-20% increments
-            const newProgress = Math.min(prev + increment, 90);
+            const increment = Math.floor(Math.random() * 15) + 5; // 5-19% integer increments
+            const newProgress = Math.min(Math.round(prev + increment), 90);
 
             // Update step based on progress
             if (newProgress < 30) {
@@ -152,32 +160,37 @@ const StoryGenerator: React.FC<StoryGeneratorProps> = ({ onStoryGenerated }) => 
         });
       }, 1000);
 
-      await axios.post('/api/stories/generate', {
+      const response = await axios.post('/api/stories/generate', {
         prompt: prompt.trim(),
         storyType: storyType,
-        selectedVideoIds: selectedVideoIds.length > 0 ? selectedVideoIds : null
+        selectedVideoIds: selectedVideoIds
       });
 
-      // Complete the progress
       clearInterval(progressInterval);
       setGenerationProgress(100);
-      setCurrentStep('Story generated successfully!');
+      setCurrentStep(
+        response.data?.story?.status === 'failed'
+          ? 'Plan saved, but rendering failed. You can retry rendering below.'
+          : 'Story generated successfully!'
+      );
       setEstimatedTime(0);
 
-      setPrompt('');
+      if (response.data?.story?.status !== 'failed') {
+        setPrompt('');
+      }
 
       // Refresh stories list after a short delay
       setTimeout(() => {
-        fetchStories();
+        if (showStoriesList) {
+          fetchStories();
+        }
         setIsGenerating(false);
         setGenerationProgress(0);
         setCurrentStep('');
-      }, 2000);
-
-      if (onStoryGenerated) {
-        // This would be called when the story is actually completed
-        // For now, we'll just refresh the list
-      }
+        if (onStoryGenerated && response.data?.story) {
+          onStoryGenerated(response.data.story);
+        }
+      }, 800);
     } catch (error: any) {
       console.error('Error generating story:', error);
       setIsGenerating(false);
@@ -200,16 +213,41 @@ const StoryGenerator: React.FC<StoryGeneratorProps> = ({ onStoryGenerated }) => 
     }
   };
 
+  const handleRetryRender = async (storyId: string) => {
+    try {
+      setRetryingStoryId(storyId);
+      const response = await axios.post(`/api/stories/${storyId}/retry-render`);
+      if (response.data?.story) {
+        setStories((prev) =>
+          prev.map((s) => (s.id === storyId ? response.data.story : s))
+        );
+      } else {
+        await fetchStories();
+      }
+      if (!response.data?.success && response.data?.message) {
+        alert(response.data.message);
+      }
+    } catch (error: any) {
+      alert(error.response?.data?.error || 'Retry rendering failed');
+      await fetchStories();
+    } finally {
+      setRetryingStoryId(null);
+    }
+  };
+
   const getStatusIcon = (status: string) => {
     switch (status) {
       case 'completed':
-        return <CheckCircle className="w-5 h-5 text-green-600" />;
+        return <CheckCircle className="w-5 h-5 text-emerald-400" />;
+      case 'planning':
+      case 'rendering':
+      case 'uploading':
       case 'processing':
-        return <RefreshCw className="w-5 h-5 text-yellow-600 animate-spin" />;
+        return <RefreshCw className="w-5 h-5 text-amber-400 animate-spin" />;
       case 'failed':
-        return <AlertCircle className="w-5 h-5 text-red-600" />;
+        return <AlertCircle className="w-5 h-5 text-red-400" />;
       default:
-        return <Clock className="w-5 h-5 text-neutral-600" />;
+        return <Clock className="w-5 h-5 text-white/60" />;
     }
   };
 
@@ -298,7 +336,7 @@ const StoryGenerator: React.FC<StoryGeneratorProps> = ({ onStoryGenerated }) => 
                   {currentStep}
                 </p>
                 <p className="text-white/70 mb-4 text-xl font-semibold">
-                  {generationProgress}% complete
+                  {Math.round(generationProgress)}% complete
                 </p>
                 {estimatedTime > 0 && (
                   <p className="text-white/60 text-sm">
@@ -418,7 +456,8 @@ const StoryGenerator: React.FC<StoryGeneratorProps> = ({ onStoryGenerated }) => 
         </div>
       </motion.div>
 
-      {/* Stories List */}
+      {/* Stories List (shown only when standalone; Dashboard displays stories in its own tab) */}
+      {showStoriesList && (
       <div className="space-y-6">
         <div className="flex items-center justify-between">
           <h3 className="text-xl font-semibold text-white">Your Stories</h3>
@@ -492,88 +531,72 @@ const StoryGenerator: React.FC<StoryGeneratorProps> = ({ onStoryGenerated }) => 
                           {story.wordCount} words
                         </p>
                       )}
+                      {story.storyType === 'video' && (story.renderError || story.renderWarning) && (
+                        <p className="text-xs text-red-300 mt-1.5 bg-red-500/10 border border-red-400/25 rounded-lg px-2.5 py-1.5">
+                          Render error: {story.renderError || story.renderWarning}
+                        </p>
+                      )}
                     </div>
                     
-                    <div className="flex items-center space-x-2">
-                      {story.status === 'completed' && (
-                        <>
-                          {story.storyType === 'text' && story.content && (
-                            <AnimatedButton
-                              onClick={() => {
-                                setSelectedStory(story);
-                                setIsStoryModalOpen(true);
-                              }}
-                              variant="ghost"
-                              size="sm"
-                              icon={<BookOpen className="w-4 h-4" />}
-                            >
-                              Read
-                            </AnimatedButton>
-                          )}
-                          {story.storyType === 'video' && story.storyPlan && (
-                            <AnimatedButton
-                              onClick={() => {
-                                if (story.isVideoGenerated === true && story.videoUrl) {
-                                  // Show generated video
-                                  const newWindow = window.open('', '_blank');
-                                  if (newWindow) {
-                                    newWindow.document.write(`
-                                      <html>
-                                        <head><title>${story.title || 'Generated Video Story'}</title></head>
-                                        <body style="font-family: Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 20px; text-align: center;">
-                                          <h1>${story.title || 'Generated Video Story'}</h1>
-                                          <p>${story.description || 'AI-generated video story'}</p>
-                                          <video controls style="max-width: 100%; height: auto; border-radius: 10px; box-shadow: 0 4px 20px rgba(0,0,0,0.1);">
-                                            <source src="${story.videoUrl || ''}" type="video/mp4">
-                                            Your browser does not support the video tag.
-                                          </video>
-                                          <p><strong>Duration:</strong> ${story.estimatedDuration || 0}s</p>
-                                          <p><strong>Generated:</strong> ${story.generatedAt ? new Date(story.generatedAt).toLocaleString() : 'Unknown'}</p>
-                                          ${story.videoUrl ? `<a href="${story.videoUrl}" download style="display: inline-block; margin-top: 10px; padding: 10px 20px; background: #3b82f6; color: white; text-decoration: none; border-radius: 5px;">Download Video</a>` : ''}
-                                        </body>
-                                      </html>
-                                    `);
-                                    newWindow.document.close();
-                                  }
-                                } else {
-                                  // Show video story plan
-                                  const newWindow = window.open('', '_blank');
-                                  if (newWindow) {
-                                    newWindow.document.write(`
-                                      <html>
-                                        <head><title>${story.title || 'Video Story'}</title></head>
-                                        <body style="font-family: Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 20px;">
-                                          <h1>${story.title || 'Your Video Story'}</h1>
-                                          <p><strong>Description:</strong> ${story.storyPlan?.description || 'No description available'}</p>
-                                          <p><strong>Style:</strong> ${story.storyPlan?.style || 'General'}</p>
-                                          <p><strong>Duration:</strong> ${Math.round(story.storyPlan?.totalDuration || 0)} seconds</p>
-                                          <h2>Segments:</h2>
-                                          <ul>
-                                            ${story.storyPlan?.segments?.map(segment =>
-                                              `<li>${segment.description} (${segment.endTime - segment.startTime}s)</li>`
-                                            ).join('') || '<li>No segments available</li>'}
-                                          </ul>
-                                        </body>
-                                      </html>
-                                    `);
-                                    newWindow.document.close();
-                                  }
-                                }
-                              }}
-                              variant="ghost"
-                              size="sm"
-                              icon={story.isVideoGenerated === true ? <Play className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                            >
-                              {story.isVideoGenerated === true ? 'Watch Video' : 'View Plan'}
-                            </AnimatedButton>
-                          )}
-                        </>
+                    <div className="flex flex-wrap items-center gap-2 justify-end">
+                      {story.storyType === 'text' && story.status === 'completed' && story.content && (
+                        <AnimatedButton
+                          onClick={() => {
+                            setSelectedStory(story);
+                            setIsStoryModalOpen(true);
+                          }}
+                          variant="ghost"
+                          size="sm"
+                          icon={<BookOpen className="w-4 h-4" />}
+                        >
+                          Read
+                        </AnimatedButton>
                       )}
+                      {story.storyType === 'video' && (story.storyPlan || story.videoUrl || story.generatedVideoUrl) && (
+                        <AnimatedButton
+                          onClick={() => {
+                            setSelectedStory(story);
+                            setIsStoryModalOpen(true);
+                          }}
+                          variant="ghost"
+                          size="sm"
+                          icon={
+                            story.isVideoGenerated && (story.videoUrl || story.generatedVideoUrl) ? (
+                              <Play className="w-4 h-4" />
+                            ) : (
+                              <Eye className="w-4 h-4" />
+                            )
+                          }
+                        >
+                          {story.isVideoGenerated && (story.videoUrl || story.generatedVideoUrl)
+                            ? 'Watch Video'
+                            : 'View Plan'}
+                        </AnimatedButton>
+                      )}
+                      {story.storyType === 'video' &&
+                        !story.isVideoGenerated &&
+                        story.storyPlan && (
+                          <AnimatedButton
+                            onClick={() => handleRetryRender(story.id)}
+                            disabled={retryingStoryId === story.id}
+                            variant="secondary"
+                            size="sm"
+                            icon={
+                              <RefreshCw
+                                className={`w-4 h-4 ${
+                                  retryingStoryId === story.id ? 'animate-spin' : ''
+                                }`}
+                              />
+                            }
+                          >
+                            {retryingStoryId === story.id ? 'Rendering...' : 'Retry Rendering'}
+                          </AnimatedButton>
+                        )}
                       <AnimatedButton
                         onClick={() => handleDeleteStory(story.id)}
                         variant="ghost"
                         size="sm"
-                        className="text-red-600 hover:text-red-700"
+                        className="text-red-400 hover:text-red-300"
                       >
                         Delete
                       </AnimatedButton>
@@ -616,6 +639,7 @@ const StoryGenerator: React.FC<StoryGeneratorProps> = ({ onStoryGenerated }) => 
           )}
         </AnimatePresence>
       </div>
+      )}
 
       {/* Video Selector Modal */}
       <VideoSelector

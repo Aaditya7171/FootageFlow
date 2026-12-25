@@ -1,6 +1,18 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, BookOpen, Calendar, User } from 'lucide-react';
+import { X, BookOpen, Calendar, User, Video, Download, Clock } from 'lucide-react';
+
+interface StorySegment {
+  id?: string;
+  videoId?: string;
+  title?: string;
+  startTime?: number;
+  endTime?: number;
+  duration?: number;
+  description?: string;
+  reason?: string;
+  transition?: string;
+}
 
 interface StoryModalProps {
   isOpen: boolean;
@@ -8,16 +20,40 @@ interface StoryModalProps {
   story: {
     id: string;
     title?: string;
+    description?: string;
     content?: string;
     storyType: 'text' | 'video';
     createdAt: string;
     wordCount?: number;
     generatedAt?: string;
+    isVideoGenerated?: boolean;
+    videoUrl?: string;
+    generatedVideoUrl?: string;
+    estimatedDuration?: number;
+    renderWarning?: string | null;
+    renderError?: string | null;
+    storyPlan?: {
+      description?: string;
+      style?: string;
+      aspectRatio?: string;
+      totalDuration?: number;
+      segments?: StorySegment[];
+    };
   } | null;
 }
 
+const formatTimestamp = (seconds?: number) => {
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds)) return '0:00';
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+};
+
 const StoryModal: React.FC<StoryModalProps> = ({ isOpen, onClose, story }) => {
   if (!story) return null;
+
+  const playableUrl = story.videoUrl || story.generatedVideoUrl;
+  const segments = story.storyPlan?.segments || [];
 
   const formatDate = (dateString: string) => {
     try {
@@ -26,7 +62,7 @@ const StoryModal: React.FC<StoryModalProps> = ({ isOpen, onClose, story }) => {
         month: 'long',
         day: 'numeric',
         hour: '2-digit',
-        minute: '2-digit'
+        minute: '2-digit',
       });
     } catch {
       return 'Unknown date';
@@ -55,7 +91,11 @@ const StoryModal: React.FC<StoryModalProps> = ({ isOpen, onClose, story }) => {
               <div className="flex items-center justify-between">
                 <div className="flex items-center space-x-3">
                   <div className="p-2 bg-white/20 rounded-lg backdrop-blur-sm">
-                    <BookOpen className="w-5 h-5 text-white" />
+                    {story.storyType === 'video' ? (
+                      <Video className="w-5 h-5 text-white" />
+                    ) : (
+                      <BookOpen className="w-5 h-5 text-white" />
+                    )}
                   </div>
                   <div>
                     <h2 className="text-xl font-bold text-white">
@@ -72,6 +112,14 @@ const StoryModal: React.FC<StoryModalProps> = ({ isOpen, onClose, story }) => {
                           <span>{story.wordCount} words</span>
                         </div>
                       )}
+                      {story.storyType === 'video' && (
+                        <div className="flex items-center space-x-1">
+                          <Clock className="w-4 h-4" />
+                          <span>
+                            {Math.round(story.estimatedDuration || story.storyPlan?.totalDuration || 0)}s
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -84,19 +132,97 @@ const StoryModal: React.FC<StoryModalProps> = ({ isOpen, onClose, story }) => {
               </div>
             </div>
 
-            {/* Content */}
-            <div className="p-6 overflow-y-auto max-h-[calc(90vh-120px)]">
-              <div className="prose prose-lg max-w-none">
-                <div 
-                  className="text-gray-800 leading-relaxed whitespace-pre-wrap font-serif text-lg"
-                  style={{ 
-                    lineHeight: '1.8',
-                    fontFamily: 'Georgia, "Times New Roman", serif'
-                  }}
-                >
-                  {story.content || 'No content available.'}
+            {/* Content (safe React rendering — no document.write) */}
+            <div className="p-6 overflow-y-auto max-h-[calc(90vh-140px)] space-y-6">
+              {story.storyType === 'video' ? (
+                <>
+                  {playableUrl && (
+                    <div className="space-y-3">
+                      <video
+                        controls
+                        className="w-full rounded-xl bg-black aspect-video"
+                        src={playableUrl}
+                      >
+                        Your browser does not support the video tag.
+                      </video>
+                      <a
+                        href={playableUrl}
+                        download
+                        className="inline-flex items-center space-x-2 px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors"
+                      >
+                        <Download className="w-4 h-4" />
+                        <span>Download Video</span>
+                      </a>
+                    </div>
+                  )}
+
+                  {(story.renderError || story.renderWarning) && (
+                    <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-800 text-sm">
+                      Video render failed: {story.renderError || story.renderWarning}. Your editable story plan is preserved below — use &ldquo;Retry Rendering&rdquo; to try again without re-running AI planning.
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    <p className="text-gray-700">
+                      {story.storyPlan?.description || story.description || 'AI-generated video story plan.'}
+                    </p>
+                    <div className="flex flex-wrap gap-2 text-xs text-gray-600">
+                      {story.storyPlan?.style && (
+                        <span className="px-2.5 py-1 rounded-full bg-gray-100">
+                          Style: {story.storyPlan.style}
+                        </span>
+                      )}
+                      {story.storyPlan?.aspectRatio && (
+                        <span className="px-2.5 py-1 rounded-full bg-gray-100">
+                          Aspect: {story.storyPlan.aspectRatio}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="space-y-3">
+                    <h3 className="text-base font-semibold text-gray-900">
+                      Ordered Clips ({segments.length})
+                    </h3>
+                    {segments.length === 0 ? (
+                      <p className="text-sm text-gray-500">No clips in this story plan.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {segments.map((seg, idx) => (
+                          <div
+                            key={seg.id || `${seg.videoId}-${idx}`}
+                            className="p-3 rounded-xl border border-gray-200 bg-gray-50 flex items-start justify-between gap-4"
+                          >
+                            <div className="space-y-1">
+                              <p className="font-medium text-gray-900 text-sm">
+                                {idx + 1}. {seg.title || 'Clip'}
+                              </p>
+                              <p className="text-gray-600 text-sm">
+                                {seg.description || seg.reason || ''}
+                              </p>
+                            </div>
+                            <span className="text-xs font-mono px-2 py-1 rounded bg-blue-100 text-blue-800 whitespace-nowrap">
+                              {formatTimestamp(seg.startTime)} - {formatTimestamp(seg.endTime)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <div className="prose prose-lg max-w-none">
+                  <div
+                    className="text-gray-800 leading-relaxed whitespace-pre-wrap font-serif text-lg"
+                    style={{
+                      lineHeight: '1.8',
+                      fontFamily: 'Georgia, "Times New Roman", serif',
+                    }}
+                  >
+                    {story.content || 'No content available.'}
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
 
             {/* Footer */}
@@ -108,20 +234,17 @@ const StoryModal: React.FC<StoryModalProps> = ({ isOpen, onClose, story }) => {
                   </span>
                 </div>
                 <div className="flex space-x-3">
-                  <button
-                    onClick={() => {
-                      if (story.content) {
-                        navigator.clipboard.writeText(story.content);
-                        // You could add a toast notification here
-                      }
-                    }}
-                    className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
-                  >
-                    Copy Text
-                  </button>
+                  {story.storyType === 'text' && story.content && (
+                    <button
+                      onClick={() => navigator.clipboard.writeText(story.content || '')}
+                      className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+                    >
+                      Copy Text
+                    </button>
+                  )}
                   <button
                     onClick={onClose}
-                    className="px-4 py-2 text-sm font-medium text-white bg-gradient-to-r from-blue-600 to-purple-600 rounded-lg hover:from-blue-700 hover:to-purple-700 transition-all duration-200"
+                    className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors"
                   >
                     Close
                   </button>
