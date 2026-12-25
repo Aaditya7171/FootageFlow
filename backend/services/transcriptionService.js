@@ -2,9 +2,12 @@ const ffmpeg = require('fluent-ffmpeg');
 const OpenAI = require('openai');
 const fs = require('fs');
 const path = require('path');
-const { PrismaClient } = require('@prisma/client');
-
-const prisma = new PrismaClient();
+const prisma = require('./prisma');
+const {
+  ensureTempDir,
+  removeFileQuietly,
+  findTranscriptMatches,
+} = require('./mediaUtils');
 
 // Initialize OpenAI (optional)
 let openai = null;
@@ -72,70 +75,58 @@ class TranscriptionService {
     }
   }
 
-  // Process video transcription
+  // Process video transcription (persists to Transcript.transcriptions JSONB)
   async processVideoTranscription(videoId, videoUrl) {
-    const tempDir = path.join(__dirname, '../temp');
+    const tempDir = ensureTempDir('transcription');
     const audioPath = path.join(tempDir, `${videoId}_audio.mp3`);
 
     try {
-      // Ensure temp directory exists
-      if (!fs.existsSync(tempDir)) {
-        fs.mkdirSync(tempDir, { recursive: true });
-      }
-
-      // Update status to processing
       await prisma.video.update({
         where: { id: videoId },
-        data: { transcriptionStatus: 'processing' }
+        data: { transcriptionStatus: 'processing' },
       });
 
-      console.log(`🎬 Processing transcription for video: ${videoId}`);
-
-      // Extract audio from video
       await this.extractAudio(videoUrl, audioPath);
-
-      // Transcribe audio
       const transcriptionResult = await this.transcribeAudio(audioPath);
 
-      // Save transcript to database
-      await prisma.transcript.create({
-        data: {
+      const payload = {
+        'en-US': {
+          transcript: transcriptionResult.fullText,
+          segments: transcriptionResult.segments || [],
+          confidence: 0.9,
+        },
+      };
+
+      await prisma.transcript.upsert({
+        where: { videoId },
+        update: {
+          transcriptions: payload,
+          processedLanguages: ['en-US'],
+          processingStatus: 'completed',
+        },
+        create: {
           videoId,
-          fullText: transcriptionResult.fullText,
-          segments: transcriptionResult.segments
-        }
+          transcriptions: payload,
+          processedLanguages: ['en-US'],
+          processingStatus: 'completed',
+        },
       });
 
-      // Update video status
       await prisma.video.update({
         where: { id: videoId },
-        data: { transcriptionStatus: 'completed' }
+        data: { transcriptionStatus: 'completed' },
       });
-
-      console.log(`✅ Transcription completed for video: ${videoId}`);
-
-      // Clean up temporary audio file
-      if (fs.existsSync(audioPath)) {
-        fs.unlinkSync(audioPath);
-      }
 
       return transcriptionResult;
-
     } catch (error) {
-      console.error(`❌ Transcription failed for video ${videoId}:`, error);
-
-      // Update status to failed
+      console.error(`❌ Transcription failed for video ${videoId}:`, error.message);
       await prisma.video.update({
         where: { id: videoId },
-        data: { transcriptionStatus: 'failed' }
-      });
-
-      // Clean up temporary audio file
-      if (fs.existsSync(audioPath)) {
-        fs.unlinkSync(audioPath);
-      }
-
+        data: { transcriptionStatus: 'failed' },
+      }).catch(() => {});
       throw error;
+    } finally {
+      removeFileQuietly(audioPath);
     }
   }
 
@@ -153,52 +144,39 @@ class TranscriptionService {
     }
   }
 
-  // Search transcripts
-  async searchTranscripts(query) {
+  // Search transcripts (owner-scoped, uses Transcript.transcriptions JSONB)
+  async searchTranscripts(query, userId) {
     try {
       const transcripts = await prisma.transcript.findMany({
-        where: {
-          fullText: {
-            contains: query,
-            mode: 'insensitive'
-          }
-        },
+        where: userId ? { video: { userId } } : undefined,
         include: {
           video: {
             select: {
               id: true,
+              userId: true,
               title: true,
               thumbnailUrl: true,
-              duration: true
-            }
-          }
-        }
+              duration: true,
+            },
+          },
+        },
       });
 
-      // Find specific segments that match the query
       const results = [];
       for (const transcript of transcripts) {
-        const segments = transcript.segments || [];
-        const matchingSegments = segments.filter(segment => 
-          segment.text && segment.text.toLowerCase().includes(query.toLowerCase())
-        );
-
-        if (matchingSegments.length > 0) {
+        const matches = findTranscriptMatches(transcript.transcriptions, query);
+        if (matches.length > 0) {
           results.push({
             videoId: transcript.videoId,
             video: transcript.video,
-            matches: matchingSegments.map(segment => ({
-              text: segment.text,
-              start: segment.start,
-              end: segment.end
-            }))
+            matches,
           });
         }
       }
 
       return results;
     } catch (error) {
-      console.error('Error searching transcripts:', error);
+      console.error('Error searching transcripts:', error.message);
       throw error;
     }
   }

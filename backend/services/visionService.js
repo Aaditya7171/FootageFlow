@@ -2,9 +2,8 @@ const ffmpeg = require('fluent-ffmpeg');
 const vision = require('@google-cloud/vision');
 const fs = require('fs');
 const path = require('path');
-const { PrismaClient } = require('@prisma/client');
-
-const prisma = new PrismaClient();
+const prisma = require('./prisma');
+const { ensureTempDir, removeDirQuietly } = require('./mediaUtils');
 
 // Initialize Google Cloud Vision client (optional)
 let visionClient = null;
@@ -124,14 +123,9 @@ class VisionService {
 
   // Process video for vision analysis
   async processVideoVision(videoId, videoUrl, frameInterval = 5) {
-    const tempDir = path.join(__dirname, '../temp', videoId);
+    const tempDir = ensureTempDir(path.join('vision', videoId));
     
     try {
-      // Ensure temp directory exists
-      if (!fs.existsSync(tempDir)) {
-        fs.mkdirSync(tempDir, { recursive: true });
-      }
-
       // Update status to processing
       await prisma.video.update({
         where: { id: videoId },
@@ -160,15 +154,16 @@ class VisionService {
       const uniqueTags = this.deduplicateTags(allTags);
 
       // Save tags to database
-      for (const tag of uniqueTags) {
-        await prisma.tag.create({
-          data: {
+      if (uniqueTags.length > 0) {
+        await prisma.tag.deleteMany({ where: { videoId } });
+        await prisma.tag.createMany({
+          data: uniqueTags.map((tag) => ({
             videoId,
             label: tag.label,
             confidence: tag.confidence,
             timestamp: tag.timestamp,
             type: tag.type
-          }
+          }))
         });
       }
 
@@ -180,24 +175,20 @@ class VisionService {
 
       console.log(`✅ Vision analysis completed for video: ${videoId}. Found ${uniqueTags.length} unique tags.`);
 
-      // Clean up temporary files
-      this.cleanupTempDir(tempDir);
-
       return uniqueTags;
 
     } catch (error) {
-      console.error(`❌ Vision analysis failed for video ${videoId}:`, error);
+      console.error(`❌ Vision analysis failed for video ${videoId}:`, error.message);
 
       // Update status to failed
       await prisma.video.update({
         where: { id: videoId },
         data: { visionStatus: 'failed' }
-      });
-
-      // Clean up temporary files
-      this.cleanupTempDir(tempDir);
+      }).catch(() => {});
 
       throw error;
+    } finally {
+      removeDirQuietly(tempDir);
     }
   }
 
@@ -254,20 +245,22 @@ class VisionService {
     }
   }
 
-  // Search videos by tags
-  async searchByTags(query) {
+  // Search videos by tags (owner-scoped when userId is provided)
+  async searchByTags(query, userId) {
     try {
       const tags = await prisma.tag.findMany({
         where: {
           label: {
             contains: query,
             mode: 'insensitive'
-          }
+          },
+          ...(userId ? { video: { userId } } : {})
         },
         include: {
           video: {
             select: {
               id: true,
+              userId: true,
               title: true,
               thumbnailUrl: true,
               duration: true
