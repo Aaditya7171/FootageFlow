@@ -2,6 +2,7 @@ import {
   signInWithPopup,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
   signOut,
   User,
   UserCredential
@@ -113,6 +114,16 @@ export class FirebaseAuthService {
     }
   }
 
+  // Send Firebase password reset email (for Firebase email/password accounts)
+  async sendPasswordReset(email: string): Promise<void> {
+    try {
+      await sendPasswordResetEmail(auth, email);
+    } catch (error: any) {
+      console.error('Password reset email error:', error);
+      throw new Error(this.getErrorMessage(error.code));
+    }
+  }
+
   // Sign out
   async signOut(): Promise<void> {
     try {
@@ -165,6 +176,8 @@ export class FirebaseAuthService {
         return 'Sign-in was cancelled. Please try again.';
       case 'auth/network-request-failed':
         return 'Network error. Please check your connection and try again.';
+      case 'auth/operation-not-allowed':
+        return 'Email/Password sign-in is not enabled in Firebase Console.';
       default:
         return 'An error occurred during authentication. Please try again.';
     }

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Mail, ArrowRight, ArrowLeft, Shield, Eye, EyeOff, Lock } from 'lucide-react';
 import { API_BASE_URL } from '../config/api';
+import { firebaseAuthService } from '../services/firebaseAuth';
 
 interface ForgotPasswordProps {
   onBack: () => void;
@@ -38,11 +39,47 @@ const ForgotPassword: React.FC<ForgotPasswordProps> = ({ onBack, onComplete }) =
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || 'Failed to send OTP');
+        throw new Error(data.error || 'Failed to send password reset request');
       }
 
-      setSuccess('OTP sent to your email address');
+      if (data.provider === 'firebase') {
+        await firebaseAuthService.sendPasswordReset(formData.email);
+        setSuccess('Password reset email sent via Firebase. Please check your inbox and sign in with your new password.');
+        return;
+      }
+
+      setSuccess(data.message || 'If an account exists with this email, a verification code has been sent.');
       setStep('otp');
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleVerifyOTP = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSubmitting(true);
+    setError('');
+    setSuccess('');
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/auth/verify-reset-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: formData.email,
+          otp: formData.otp
+        })
+      });
+
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || 'Invalid or expired OTP');
+      }
+
+      setSuccess('OTP verified. Please choose a new password.');
+      setStep('reset');
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -57,7 +94,7 @@ const ForgotPassword: React.FC<ForgotPasswordProps> = ({ onBack, onComplete }) =
     setSuccess('');
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/auth/reset-password`, {
+      const response = await fetch(`${API_BASE_URL}/api/auth/reset-password-with-otp`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -156,7 +193,7 @@ const ForgotPassword: React.FC<ForgotPasswordProps> = ({ onBack, onComplete }) =
   );
 
   const renderOTPStep = () => (
-    <form onSubmit={(e) => { e.preventDefault(); setStep('reset'); }} className="space-y-6">
+    <form onSubmit={handleVerifyOTP} className="space-y-6">
       <div className="text-center mb-8">
         <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-gradient-to-r from-green-500 to-blue-500 flex items-center justify-center">
           <Shield className="w-8 h-8 text-white" />

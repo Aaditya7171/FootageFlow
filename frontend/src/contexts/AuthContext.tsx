@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import axios from 'axios';
 import { API_BASE_URL } from '../config/api';
+import { firebaseAuthService } from '../services/firebaseAuth';
 
 interface User {
   id: string;
@@ -51,16 +52,24 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
     }
 
-    // Response interceptor to handle token expiration
+    // Response interceptor to handle token expiration without redirect loops
     const responseInterceptor = axios.interceptors.response.use(
       (response) => response,
       (error) => {
-        if (error.response?.status === 401 || error.response?.status === 403) {
-          // Token expired or invalid
+        const requestUrl = String(error.config?.url || '');
+        const isAuthEndpoint =
+          requestUrl.includes('/api/auth/login') ||
+          requestUrl.includes('/api/auth/register') ||
+          requestUrl.includes('/api/auth/firebase/');
+
+        if (!isAuthEndpoint && (error.response?.status === 401 || error.response?.status === 403)) {
           localStorage.removeItem('token');
+          localStorage.removeItem('user');
           delete axios.defaults.headers.common['Authorization'];
           setUser(null);
-          window.location.href = '/login';
+          if (window.location.pathname !== '/login') {
+            window.location.href = '/login';
+          }
         }
         return Promise.reject(error);
       }
@@ -112,10 +121,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   const logout = () => {
     localStorage.removeItem('token');
+    localStorage.removeItem('user');
     delete axios.defaults.headers.common['Authorization'];
     setUser(null);
-    
-    // Optional: Call backend logout endpoint
+
+    // Keep Firebase Auth state and backend session in sync
+    firebaseAuthService.signOut().catch(console.error);
     axios.post('/api/auth/logout').catch(console.error);
   };
 

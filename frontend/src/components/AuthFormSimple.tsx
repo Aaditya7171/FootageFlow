@@ -66,6 +66,10 @@ const AuthFormSimple: React.FC<AuthFormProps> = ({ mode, onToggleMode, onSuccess
 
         onSuccess(data.user, data.token);
       } else {
+        if (formData.password !== formData.confirmPassword) {
+          throw new Error('Passwords do not match');
+        }
+
         // Firebase email/password registration
         await firebaseAuthService.createAccountWithEmail(
           formData.email,
