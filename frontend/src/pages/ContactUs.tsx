@@ -7,29 +7,41 @@ import {
   CheckCircle,
   AlertCircle,
   MessageSquare,
-  Heart,
   ExternalLink,
-  Home
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { useNavigate } from 'react-router-dom';
 import AnimatedButton from '../components/AnimatedButton';
-import emailService from '../services/emailService';
+import axios from 'axios';
+import { API_BASE_URL } from '../config/api';
+
+const RATING_LABELS: Record<number, string> = {
+  1: 'Poor',
+  2: 'Needs work',
+  3: 'Below average',
+  4: 'Fair',
+  5: 'Okay',
+  6: 'Good',
+  7: 'Very good',
+  8: 'Great',
+  9: 'Awesome',
+  10: 'Love it!',
+};
 
 const ContactUs: React.FC = () => {
   const { user } = useAuth();
-  const navigate = useNavigate();
   const [rating, setRating] = useState(0);
   const [hoveredRating, setHoveredRating] = useState(0);
   const [message, setMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitMessage, setSubmitMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
+  const activeRating = hoveredRating || rating;
+
   const handleSubmitFeedback = async (e: React.FormEvent) => {
     e.preventDefault();
-    
+
     if (rating === 0) {
-      setSubmitMessage({ type: 'error', text: 'Please provide a rating' });
+      setSubmitMessage({ type: 'error', text: 'Please select a rating before submitting.' });
       return;
     }
 
@@ -37,284 +49,222 @@ const ContactUs: React.FC = () => {
     setSubmitMessage(null);
 
     try {
-      const success = await emailService.sendFeedback(
-        user?.email || '',
-        user?.name || user?.username || 'Anonymous',
+      const response = await axios.post(`${API_BASE_URL}/api/auth/submit-rating`, {
         rating,
-        message
-      );
+        message: message.trim().slice(0, 1000),
+      });
 
-      if (success) {
-        setSubmitMessage({ type: 'success', text: 'Thank you for your feedback! We\'ll review it soon.' });
+      if (response.data?.success) {
+        setSubmitMessage({
+          type: 'success',
+          text: 'Thank you for your feedback! It has been saved.',
+        });
         setRating(0);
         setMessage('');
       } else {
-        throw new Error('Failed to send feedback');
+        throw new Error(response.data?.error || 'Failed to send feedback');
       }
-    } catch (error) {
-      setSubmitMessage({ type: 'error', text: 'Failed to send feedback. Please try again.' });
+    } catch (error: any) {
+      setSubmitMessage({
+        type: 'error',
+        text: error?.response?.data?.error || 'Failed to send feedback. Please try again.',
+      });
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleDirectEmail = () => {
-    window.open('mailto:footageflow01@gmail.com?subject=FootageFlow Support', '_blank');
-  };
-
-  // Get star color based on rating (1-4: red to yellow, 5-7: yellow, 8-10: yellow to green)
-  const getStarColor = (starNumber: number, currentRating: number) => {
-    if (starNumber > currentRating) {
-      return 'bg-white/10 text-white/50 hover:bg-white/20';
+  const getStarColor = (starNumber: number, current: number) => {
+    if (starNumber > current) {
+      return 'bg-white/10 border-white/15 text-white/50 hover:bg-white/15 hover:text-white/80';
     }
-
-    if (currentRating <= 4) {
-      // Red to yellow gradient (1-4 stars)
-      return `bg-gradient-to-r from-red-500 to-yellow-500 text-white`;
-    } else if (currentRating <= 7) {
-      // Yellow (5-7 stars)
-      return 'bg-yellow-500 text-white';
-    } else {
-      // Yellow to green gradient (8-10 stars)
-      return `bg-gradient-to-r from-yellow-500 to-green-500 text-white`;
+    if (current <= 4) {
+      return 'bg-gradient-to-br from-rose-500 to-amber-500 border-rose-400/60 text-white shadow-md shadow-rose-900/30';
     }
+    if (current <= 7) {
+      return 'bg-gradient-to-br from-amber-500 to-yellow-400 border-amber-300/60 text-slate-950 shadow-md shadow-amber-900/30';
+    }
+    return 'bg-gradient-to-br from-emerald-500 to-teal-400 border-emerald-300/60 text-white shadow-md shadow-emerald-900/30';
   };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-8">
-      {/* Home Button */}
-      <motion.div
-        initial={{ opacity: 0, x: -20 }}
-        animate={{ opacity: 1, x: 0 }}
-        className="flex justify-start"
-      >
-        <AnimatedButton
-          onClick={() => navigate('/dashboard')}
-          variant="ghost"
-          size="sm"
-          icon={<Home className="w-4 h-4" />}
-        >
-          Dashboard
-        </AnimatedButton>
-      </motion.div>
-
+    <div className="max-w-2xl mx-auto px-4 sm:px-6 py-4 space-y-5">
       {/* Header */}
       <motion.div
-        initial={{ opacity: 0, y: 20 }}
+        initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
-        className="text-center"
+        className="text-center space-y-1.5"
       >
-        <h1 className="text-4xl font-bold text-white mb-4">Contact Us</h1>
-        <p className="text-white/70 text-lg">
-          We'd love to hear from you! Share your feedback or get in touch.
+        <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
+          Contact &amp; Feedback
+        </h1>
+        <p className="text-white/70 text-sm sm:text-base">
+          Share your thoughts, rate your experience, or report an issue.
         </p>
       </motion.div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        {/* Feedback Form */}
-        <motion.div
-          initial={{ opacity: 0, x: -20 }}
-          animate={{ opacity: 1, x: 0 }}
-          className="bg-black/20 backdrop-blur-xl border border-white/10 rounded-2xl p-8"
-        >
-          <div className="flex items-center space-x-3 mb-6">
-            <div className="w-12 h-12 bg-gradient-to-r from-blue-500 to-purple-500 rounded-lg flex items-center justify-center">
-              <MessageSquare className="w-6 h-6 text-white" />
+      {/* Elevated Feedback Form Card */}
+      <motion.div
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.05 }}
+        className="relative overflow-hidden bg-black/30 backdrop-blur-xl border border-white/15 rounded-2xl p-5 sm:p-8 shadow-2xl"
+      >
+        {/* Subtle top accent bar */}
+        <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-blue-500 via-purple-500 to-emerald-400" />
+
+        <div className="flex items-center gap-3.5 mb-6">
+          <div className="w-11 h-11 bg-gradient-to-br from-blue-500 to-purple-600 rounded-xl flex items-center justify-center shadow-lg shadow-blue-900/40 shrink-0">
+            <MessageSquare className="w-5 h-5 text-white" />
+          </div>
+          <div>
+            <h2 className="text-xl font-semibold text-white">Send Feedback</h2>
+            <p className="text-white/65 text-xs sm:text-sm">
+              Every message is stored directly so we can keep improving FootageFlow.
+            </p>
+          </div>
+        </div>
+
+        {/* Status Banner */}
+        {submitMessage && (
+          <motion.div
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            className={`mb-5 p-3.5 rounded-xl border flex items-center gap-2.5 text-sm ${
+              submitMessage.type === 'success'
+                ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-100'
+                : 'bg-red-500/20 border-red-400/40 text-red-100'
+            }`}
+          >
+            {submitMessage.type === 'success' ? (
+              <CheckCircle className="w-4 h-4 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 shrink-0" />
+            )}
+            <span>{submitMessage.text}</span>
+          </motion.div>
+        )}
+
+        <form onSubmit={handleSubmitFeedback} className="space-y-6">
+          {/* Account Info */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label className="block text-xs font-medium uppercase tracking-wider text-white/60 mb-1.5">
+                Name
+              </label>
+              <input
+                type="text"
+                value={user?.name || user?.username || 'Anonymous'}
+                disabled
+                className="w-full px-3.5 py-2.5 rounded-xl border bg-white/[0.04] border-white/10 text-white/80 text-sm cursor-not-allowed"
+              />
             </div>
             <div>
-              <h2 className="text-2xl font-semibold text-white">Send Feedback</h2>
-              <p className="text-white/70">Help us improve FootageFlow</p>
+              <label className="block text-xs font-medium uppercase tracking-wider text-white/60 mb-1.5">
+                Email
+              </label>
+              <input
+                type="email"
+                value={user?.email || 'Not logged in'}
+                disabled
+                className="w-full px-3.5 py-2.5 rounded-xl border bg-white/[0.04] border-white/10 text-white/80 text-sm cursor-not-allowed"
+              />
             </div>
           </div>
 
-          {/* Success/Error Messages */}
-          {submitMessage && (
-            <motion.div
-              initial={{ opacity: 0, y: -10 }}
-              animate={{ opacity: 1, y: 0 }}
-              className={`mb-6 p-4 rounded-xl border flex items-center space-x-3 ${
-                submitMessage.type === 'success'
-                  ? 'bg-green-500/20 border-green-500/30 text-green-200'
-                  : 'bg-red-500/20 border-red-500/30 text-red-200'
-              }`}
-            >
-              {submitMessage.type === 'success' ? (
-                <CheckCircle className="w-5 h-5" />
-              ) : (
-                <AlertCircle className="w-5 h-5" />
-              )}
-              <span>{submitMessage.text}</span>
-            </motion.div>
-          )}
-
-          <form onSubmit={handleSubmitFeedback} className="space-y-6">
-            {/* User Info (Auto-filled) */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-white/90 mb-2">Name</label>
-                <input
-                  type="text"
-                  value={user?.name || user?.username || 'Anonymous'}
-                  disabled
-                  className="w-full px-4 py-3 rounded-xl backdrop-blur-md border bg-white/5 border-white/10 text-white/70 cursor-not-allowed"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-white/90 mb-2">Email</label>
-                <input
-                  type="email"
-                  value={user?.email || 'Not logged in'}
-                  disabled
-                  className="w-full px-4 py-3 rounded-xl backdrop-blur-md border bg-white/5 border-white/10 text-white/70 cursor-not-allowed"
-                />
-              </div>
-            </div>
-
-            {/* Rating */}
-            <div>
-              <label className="block text-sm font-medium text-white/90 mb-3">
+          {/* 1-10 Rating */}
+          <div>
+            <div className="flex items-center justify-between mb-2.5">
+              <label className="text-xs font-medium uppercase tracking-wider text-white/75">
                 Rating <span className="text-red-400">*</span>
               </label>
-              <div className="flex items-center space-x-2">
-                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((star) => {
-                  const currentRating = hoveredRating || rating;
-                  const isActive = star <= currentRating;
-
-                  return (
-                    <motion.button
-                      key={star}
-                      type="button"
-                      onClick={() => setRating(star)}
-                      onMouseEnter={() => setHoveredRating(star)}
-                      onMouseLeave={() => setHoveredRating(0)}
-                      className={`w-8 h-8 rounded-full flex items-center justify-center transition-all duration-200 ${getStarColor(star, currentRating)}`}
-                      whileHover={{ scale: 1.1 }}
-                      whileTap={{ scale: 0.9 }}
-                    >
-                      <Star
-                        className="w-4 h-4"
-                        fill={isActive ? 'currentColor' : 'none'}
-                      />
-                    </motion.button>
-                  );
-                })}
-                <span className="ml-3 text-white/70">
-                  {rating > 0 ? `${rating}/10` : 'Select rating'}
-                </span>
-              </div>
+              <span className="text-xs font-semibold text-white/90">
+                {activeRating > 0
+                  ? `${activeRating}/10 — ${RATING_LABELS[activeRating] || ''}`
+                  : 'Tap a star to rate'}
+              </span>
             </div>
 
-            {/* Message */}
-            <div>
-              <label className="block text-sm font-medium text-white/90 mb-2">
-                Message <span className="text-white/50">(Optional)</span>
+            <div className="flex flex-wrap items-center gap-2">
+              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((star) => {
+                const isActive = star <= activeRating;
+                return (
+                  <motion.button
+                    key={star}
+                    type="button"
+                    onClick={() => setRating(star)}
+                    onMouseEnter={() => setHoveredRating(star)}
+                    onMouseLeave={() => setHoveredRating(0)}
+                    aria-label={`Rate ${star} out of 10`}
+                    className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-all duration-150 ${getStarColor(
+                      star,
+                      activeRating
+                    )}`}
+                    whileHover={{ scale: 1.08 }}
+                    whileTap={{ scale: 0.94 }}
+                  >
+                    <Star className="w-4 h-4" fill={isActive ? 'currentColor' : 'none'} />
+                  </motion.button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Message */}
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="text-xs font-medium uppercase tracking-wider text-white/75">
+                Message <span className="text-white/45 normal-case">(Optional)</span>
               </label>
-              <textarea
-                value={message}
-                onChange={(e) => setMessage(e.target.value)}
-                rows={5}
-                className="w-full px-4 py-3 rounded-xl backdrop-blur-md border transition-all duration-300 bg-white/10 border-white/20 text-white placeholder-white/50 focus:bg-white/20 focus:border-white/40 resize-none"
-                placeholder="Tell us about your experience, suggestions for improvement, or any issues you've encountered..."
-              />
-              <p className="text-white/50 text-xs mt-1">
-                {message.length}/1000 characters
-              </p>
+              <span className="text-xs text-white/50">{message.length}/1000</span>
             </div>
+            <textarea
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              rows={5}
+              maxLength={1000}
+              className="w-full px-4 py-3 rounded-xl border transition-all duration-200 bg-white/[0.06] border-white/15 text-white text-sm placeholder-white/45 focus:bg-white/10 focus:border-blue-400/60 outline-none resize-none leading-relaxed"
+              placeholder="Tell us what you liked, what could be better, or any bugs you ran into..."
+            />
+          </div>
 
-            {/* Submit Button */}
-            <AnimatedButton
-              type="submit"
-              loading={isSubmitting}
-              disabled={rating === 0 || isSubmitting}
-              icon={<Send className="w-5 h-5" />}
-              className="w-full"
-            >
-              {isSubmitting ? 'Sending...' : 'Send Feedback'}
-            </AnimatedButton>
-          </form>
-        </motion.div>
+          {/* Submit */}
+          <AnimatedButton
+            type="submit"
+            loading={isSubmitting}
+            disabled={rating === 0 || isSubmitting}
+            icon={<Send className="w-4 h-4" />}
+            className="w-full py-3"
+          >
+            {isSubmitting ? 'Saving feedback...' : 'Send Feedback'}
+          </AnimatedButton>
+        </form>
+      </motion.div>
 
-        {/* Contact Information */}
-        <motion.div
-          initial={{ opacity: 0, x: 20 }}
-          animate={{ opacity: 1, x: 0 }}
-          className="space-y-6"
+      {/* Compact Direct Email Strip */}
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.1 }}
+        className="bg-black/25 backdrop-blur-xl border border-white/12 rounded-2xl px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+      >
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 bg-blue-500/20 border border-blue-400/30 rounded-lg flex items-center justify-center shrink-0">
+            <Mail className="w-4 h-4 text-blue-300" />
+          </div>
+          <div>
+            <p className="text-xs text-white/60">Prefer email?</p>
+            <p className="text-sm font-mono text-blue-200">footageflow01@gmail.com</p>
+          </div>
+        </div>
+        <a
+          href="mailto:footageflow01@gmail.com?subject=FootageFlow%20Feedback"
+          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-white/10 border border-white/15 text-white text-xs font-medium hover:bg-white/20 transition-colors"
         >
-          {/* Direct Email */}
-          <div className="bg-black/20 backdrop-blur-xl border border-white/10 rounded-2xl p-6">
-            <div className="flex items-center space-x-3 mb-4">
-              <div className="w-10 h-10 bg-blue-500/20 rounded-lg flex items-center justify-center">
-                <Mail className="w-5 h-5 text-blue-400" />
-              </div>
-              <div>
-                <h3 className="text-xl font-semibold text-white">Direct Email</h3>
-                <p className="text-white/70 text-sm">Get in touch directly</p>
-              </div>
-            </div>
-            
-            <p className="text-white/80 mb-4">
-              For urgent matters or detailed inquiries, you can reach us directly at:
-            </p>
-            
-            <div className="bg-white/5 rounded-lg p-4 mb-4">
-              <p className="text-blue-400 font-mono">footageflow01@gmail.com</p>
-            </div>
-            
-            <AnimatedButton
-              onClick={handleDirectEmail}
-              variant="ghost"
-              icon={<ExternalLink className="w-4 h-4" />}
-              className="w-full"
-            >
-              Open Email Client
-            </AnimatedButton>
-          </div>
-
-          {/* About */}
-          <div className="bg-black/20 backdrop-blur-xl border border-white/10 rounded-2xl p-6">
-            <div className="flex items-center space-x-3 mb-4">
-              <div className="w-10 h-10 bg-purple-500/20 rounded-lg flex items-center justify-center">
-                <Heart className="w-5 h-5 text-purple-400" />
-              </div>
-              <div>
-                <h3 className="text-xl font-semibold text-white">About FootageFlow</h3>
-                <p className="text-white/70 text-sm">Built with love for creators</p>
-              </div>
-            </div>
-            
-            <p className="text-white/80 mb-4">
-              FootageFlow is an AI-powered video management platform designed to help content creators 
-              organize, search, and create stories from their video content effortlessly.
-            </p>
-            
-            <div className="space-y-2 text-sm text-white/70">
-              <p>• AI-powered transcription and tagging</p>
-              <p>• Smart search across your video library</p>
-              <p>• Automated story generation</p>
-              <p>• Secure cloud storage</p>
-            </div>
-          </div>
-
-          {/* Response Time */}
-          <div className="bg-black/20 backdrop-blur-xl border border-white/10 rounded-2xl p-6">
-            <h3 className="text-lg font-semibold text-white mb-3">Response Time</h3>
-            <div className="space-y-3 text-sm">
-              <div className="flex justify-between">
-                <span className="text-white/70">Feedback Form:</span>
-                <span className="text-green-400">24-48 hours</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-white/70">Direct Email:</span>
-                <span className="text-blue-400">12-24 hours</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-white/70">Urgent Issues:</span>
-                <span className="text-yellow-400">2-6 hours</span>
-              </div>
-            </div>
-          </div>
-        </motion.div>
-      </div>
+          <span>Open Email Client</span>
+          <ExternalLink className="w-3.5 h-3.5" />
+        </a>
+      </motion.div>
     </div>
   );
 };

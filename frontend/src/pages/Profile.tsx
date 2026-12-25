@@ -170,31 +170,15 @@ const Profile: React.FC = () => {
   }
 
   return (
-    <div className="max-w-4xl mx-auto space-y-8">
-      {/* Home Button */}
-      <motion.div
-        initial={{ opacity: 0, x: -20 }}
-        animate={{ opacity: 1, x: 0 }}
-        className="flex justify-start"
-      >
-        <AnimatedButton
-          onClick={() => navigate('/dashboard')}
-          variant="ghost"
-          size="sm"
-          icon={<Home className="w-4 h-4" />}
-        >
-          Dashboard
-        </AnimatedButton>
-      </motion.div>
-
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-4 space-y-5">
       {/* Header */}
       <motion.div
-        initial={{ opacity: 0, y: 20 }}
+        initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
-        className="text-center"
+        className="text-center sm:text-left"
       >
-        <h1 className="text-3xl font-bold text-white mb-2">Profile</h1>
-        <p className="text-white/70">Manage your account and view your statistics</p>
+        <h1 className="text-2xl sm:text-3xl font-bold text-white mb-1">Profile</h1>
+        <p className="text-white/70 text-sm sm:text-base">Manage your account and view your statistics</p>
       </motion.div>
 
       {/* Error/Success Messages */}
@@ -217,14 +201,14 @@ const Profile: React.FC = () => {
         </motion.div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         {/* Profile Information */}
         <motion.div
-          initial={{ opacity: 0, x: -20 }}
+          initial={{ opacity: 0, x: -16 }}
           animate={{ opacity: 1, x: 0 }}
-          className="lg:col-span-2 space-y-6"
+          className="lg:col-span-2 space-y-5"
         >
-          <div className="bg-black/20 backdrop-blur-xl border border-white/10 rounded-2xl p-8">
+          <div className="bg-black/25 backdrop-blur-xl border border-white/15 rounded-2xl p-5 sm:p-6">
             <div className="flex items-center justify-between mb-6">
               <h2 className="text-2xl font-semibold text-white">Profile Information</h2>
               {!isEditing ? (

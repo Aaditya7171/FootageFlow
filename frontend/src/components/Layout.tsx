@@ -40,9 +40,11 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
               animate={{ opacity: 1, x: 0 }}
               transition={{ duration: 0.3 }}
             >
-              <div className="w-8 h-8 rounded-lg flex items-center justify-center bg-gradient-to-r from-blue-500 to-blue-400">
-                <img src="/footage-flow.png" alt="FootageFlow" className="w-6 h-6" />
-              </div>
+              <img
+                src="/footage-flow.png"
+                alt="FootageFlow"
+                className="w-8 h-8 object-contain logo-breathing-glow"
+              />
               <h1 className="text-xl font-semibold text-white">
                 Footage<span className="bg-gradient-to-r from-blue-300 to-purple-300 bg-clip-text text-transparent">Flow</span>
               </h1>
@@ -260,30 +262,32 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
         </motion.div>
       </main>
 
-      {/* Enhanced Footer */}
-      <footer className="backdrop-blur-md border-t mt-20 bg-black/30 border-white/20">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+      {/* Footer */}
+      <footer className="backdrop-blur-md border-t mt-12 bg-black/30 border-white/15">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {/* Brand */}
             <div className="text-center md:text-left">
-              <div className="flex items-center justify-center md:justify-start space-x-2 mb-4">
-                <div className="w-8 h-8 rounded-lg flex items-center justify-center bg-gradient-to-r from-blue-500 to-purple-500">
-                  <img src="/footage-flow.png" alt="FootageFlow" className="w-6 h-6" />
-                </div>
+              <div className="flex items-center justify-center md:justify-start space-x-2 mb-3">
+                <img
+                  src="/footage-flow.png"
+                  alt="FootageFlow"
+                  className="w-8 h-8 object-contain logo-breathing-glow"
+                />
                 <h3 className="text-xl font-semibold text-white">
                   Footage<span className="bg-gradient-to-r from-blue-300 to-purple-300 bg-clip-text text-transparent">Flow</span>
                 </h3>
               </div>
-              <p className="text-white/60 text-sm">
+              <p className="text-white/65 text-sm">
                 AI-Powered Video Management Platform
               </p>
             </div>
 
             {/* Built Using */}
             <div className="text-center">
-              <h4 className="text-white font-semibold mb-4">Built Using</h4>
-              <div className="space-y-2 text-sm text-white/60">
-                <p>React + TypeScript</p>
+              <h4 className="text-white font-semibold mb-3 text-sm uppercase tracking-wider">Built Using</h4>
+              <div className="space-y-1.5 text-sm text-white/65">
+                <p>React + Vite + TypeScript</p>
                 <p>Node.js + Express</p>
                 <p>Prisma + PostgreSQL</p>
                 <p>Cloudinary + FFmpeg</p>
@@ -292,25 +296,40 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
 
             {/* Powered By */}
             <div className="text-center md:text-right">
-              <h4 className="text-white font-semibold mb-4">Powered By</h4>
-              <div className="space-y-2 text-sm text-white/60">
+              <h4 className="text-white font-semibold mb-3 text-sm uppercase tracking-wider">Powered By</h4>
+              <div className="space-y-1.5 text-sm text-white/65">
                 <p>Google Gemini AI</p>
-                <p>Whisper API</p>
-                <p>Clarifai Vision API</p>
-                <p>EmailJS</p>
-                <p>Cloudinary Storage</p>
+                <p>Groq Whisper + Deepgram</p>
+                <p>Firebase Auth</p>
               </div>
             </div>
           </div>
 
-          <hr className="my-8 border-white/10" />
+          <hr className="my-6 border-white/10" />
 
-          <div className="text-center">
-            <p className="text-sm text-white/70">
-              © 2024 FootageFlow. Built with ❤️ for video creators.
+          <div className="text-center space-y-2">
+            <div className="flex items-center justify-center gap-4 text-sm">
+              <button
+                type="button"
+                onClick={() => navigate('/contact')}
+                className="text-white/75 hover:text-white underline underline-offset-2 transition-colors"
+              >
+                Contact Us &amp; Feedback
+              </button>
+            </div>
+            <p className="text-sm text-white/75">
+              Built for learning and fun by{' '}
+              <a
+                href="https://voidaditya.in"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-blue-300 hover:text-blue-200 underline underline-offset-2 transition-colors"
+              >
+                voidaditya.in
+              </a>
             </p>
-            <p className="text-xs text-white/50 mt-2">
-              Transforming video management with artificial intelligence
+            <p className="text-xs text-white/50">
+              © {new Date().getFullYear()} FootageFlow
             </p>
           </div>
         </div>

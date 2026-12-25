@@ -269,3 +269,19 @@
     opacity: 0;
   }
 }
+
+/* Subtle white + blue breathing glow for brand logo */
+.logo-breathing-glow {
+  animation: logo-breath 3.4s ease-in-out infinite;
+}
+
+@keyframes logo-breath {
+  0%, 100% {
+    filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.45))
+            drop-shadow(0 0 8px rgba(96, 165, 250, 0.35));
+  }
+  50% {
+    filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.8))
+            drop-shadow(0 0 16px rgba(59, 130, 246, 0.6));
+  }
+}

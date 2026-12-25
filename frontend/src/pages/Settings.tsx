@@ -73,14 +73,15 @@ const Settings: React.FC = () => {
     try {
       const token = localStorage.getItem('token');
       const response = await fetch(`${API_BASE_URL}/api/auth/change-password`, {
-        method: 'PUT',
+        method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`
         },
         body: JSON.stringify({
           currentPassword: passwordData.currentPassword,
-          newPassword: passwordData.newPassword
+          newPassword: passwordData.newPassword,
+          confirmNewPassword: passwordData.confirmPassword
         })
       });
 
@@ -236,22 +237,18 @@ const Settings: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen py-12 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-4xl mx-auto">
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5 }}
-          className="space-y-8"
-        >
-          {/* Home Button */}
-
-
-          {/* Header */}
-          <div className="text-center">
-            <h1 className="text-4xl font-bold text-white mb-2">Account Settings</h1>
-            <p className="text-white/70">Manage your profile and account preferences</p>
-          </div>
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-4">
+      <motion.div
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.35 }}
+        className="space-y-5"
+      >
+        {/* Header */}
+        <div className="text-center sm:text-left">
+          <h1 className="text-2xl sm:text-3xl font-bold text-white mb-1">Account Settings</h1>
+          <p className="text-white/70 text-sm sm:text-base">Manage your security and account preferences</p>
+        </div>
 
           {/* Message */}
           {message && (
@@ -282,32 +279,32 @@ const Settings: React.FC = () => {
 
 
           {/* Password Management Section */}
-          <div className="p-8 rounded-2xl shadow-2xl backdrop-blur-md border bg-white/10 border-white/20">
-            <h2 className="text-2xl font-bold text-white mb-6 flex items-center">
-              <Shield className="w-6 h-6 mr-3" />
+          <div className="p-5 sm:p-6 rounded-2xl shadow-xl backdrop-blur-xl border bg-black/25 border-white/15">
+            <h2 className="text-xl font-semibold text-white mb-4 flex items-center">
+              <Shield className="w-5 h-5 mr-2.5 text-blue-300" />
               Password Management
             </h2>
 
-            <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {/* Change Password Button */}
               <motion.button
                 onClick={() => setShowChangePassword(true)}
-                className="w-full p-4 rounded-xl border border-blue-500/30 bg-blue-500/20 text-blue-200 hover:bg-blue-500/30 transition-all duration-300 flex items-center justify-center space-x-3"
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
+                className="w-full p-3.5 rounded-xl border border-blue-400/35 bg-blue-500/20 text-blue-100 hover:bg-blue-500/30 transition-all duration-200 flex items-center justify-center space-x-2.5 text-sm font-medium"
+                whileHover={{ scale: 1.01 }}
+                whileTap={{ scale: 0.99 }}
               >
-                <Key className="w-5 h-5" />
+                <Key className="w-4 h-4" />
                 <span>Change Password</span>
               </motion.button>
 
               {/* Forgot Password Button */}
               <motion.button
                 onClick={() => setShowForgotPassword(true)}
-                className="w-full p-4 rounded-xl border border-purple-500/30 bg-purple-500/20 text-purple-200 hover:bg-purple-500/30 transition-all duration-300 flex items-center justify-center space-x-3"
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
+                className="w-full p-3.5 rounded-xl border border-purple-400/35 bg-purple-500/20 text-purple-100 hover:bg-purple-500/30 transition-all duration-200 flex items-center justify-center space-x-2.5 text-sm font-medium"
+                whileHover={{ scale: 1.01 }}
+                whileTap={{ scale: 0.99 }}
               >
-                <Mail className="w-5 h-5" />
+                <Mail className="w-4 h-4" />
                 <span>Reset Password via Email</span>
               </motion.button>
             </div>
@@ -531,7 +528,6 @@ const Settings: React.FC = () => {
             </div>
           </div>
         </motion.div>
-      </div>
 
       {/* Password Reset Modal */}
       <EmailJSPasswordReset

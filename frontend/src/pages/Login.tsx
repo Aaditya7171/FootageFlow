@@ -48,9 +48,11 @@ const Login: React.FC = () => {
           transition={{ duration: 0.6 }}
         >
           <div className="flex items-center justify-center space-x-3 mb-6">
-            <div className="w-12 h-12 rounded-lg flex items-center justify-center animate-float bg-gradient-to-r from-blue-500 to-blue-400">
-              <img src="/footage-flow.png" alt="FootageFlow" className="w-8 h-8" />
-            </div>
+            <img
+              src="/footage-flow.png"
+              alt="FootageFlow"
+              className="w-11 h-11 object-contain animate-float logo-breathing-glow"
+            />
             <h1 className="text-4xl md:text-5xl font-semibold text-white">
               Footage<span className="bg-gradient-to-r from-blue-300 to-purple-300 bg-clip-text text-transparent">Flow</span>
             </h1>
