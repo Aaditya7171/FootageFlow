@@ -1,192 +1,204 @@
 const express = require('express');
-const { PrismaClient } = require('@prisma/client');
+const prisma = require('../services/prisma');
 const { authenticateToken } = require('../auth');
 const transcriptionService = require('../services/simpleTranscriptionService');
 const visionService = require('../services/simpleVisionService');
+const {
+  claimVideoStage,
+  extractTranscriptText,
+  findTranscriptMatches,
+} = require('../services/mediaUtils');
 
 const router = express.Router();
-const prisma = new PrismaClient();
 
-// Start transcription for a video
+// Start transcription for a video (owner-scoped + atomic claim)
 router.post('/transcribe/:videoId', authenticateToken, async (req, res) => {
   try {
     const { videoId } = req.params;
-    
-    // Verify video belongs to user
+
     const video = await prisma.video.findFirst({
       where: {
         id: videoId,
-        userId: req.user.userId
-      }
+        userId: req.user.userId,
+      },
     });
 
     if (!video) {
       return res.status(404).json({ error: 'Video not found' });
-    }
-
-    if (video.transcriptionStatus === 'processing') {
-      return res.status(400).json({ error: 'Transcription already in progress' });
     }
 
     if (video.transcriptionStatus === 'completed') {
       return res.status(400).json({ error: 'Video already transcribed' });
     }
 
-    // Start transcription process (async)
+    const claimed = await claimVideoStage(videoId, 'transcriptionStatus');
+    if (!claimed) {
+      return res.status(409).json({ error: 'Transcription already in progress' });
+    }
+
     transcriptionService.processVideoTranscription(videoId, video.url)
-      .catch(error => {
-        console.error('Transcription process failed:', error);
+      .catch(async (error) => {
+        console.error('Transcription process failed:', error.message);
+        await prisma.video.update({
+          where: { id: videoId },
+          data: { transcriptionStatus: 'failed' },
+        }).catch(() => {});
       });
 
-    res.json({ 
+    res.json({
       message: 'Transcription started',
       videoId,
-      status: 'processing'
+      status: 'processing',
     });
-
   } catch (error) {
-    console.error('Error starting transcription:', error);
+    console.error('Error starting transcription:', error.message);
     res.status(500).json({ error: 'Failed to start transcription' });
   }
 });
 
-// Start vision analysis for a video
+// Start vision analysis for a video (owner-scoped + atomic claim)
 router.post('/analyze/:videoId', authenticateToken, async (req, res) => {
   try {
     const { videoId } = req.params;
-    
-    // Verify video belongs to user
+
     const video = await prisma.video.findFirst({
       where: {
         id: videoId,
-        userId: req.user.userId
-      }
+        userId: req.user.userId,
+      },
     });
 
     if (!video) {
       return res.status(404).json({ error: 'Video not found' });
-    }
-
-    if (video.visionStatus === 'processing') {
-      return res.status(400).json({ error: 'Vision analysis already in progress' });
     }
 
     if (video.visionStatus === 'completed') {
       return res.status(400).json({ error: 'Video already analyzed' });
     }
 
-    // Start vision analysis process (async)
+    const claimed = await claimVideoStage(videoId, 'visionStatus');
+    if (!claimed) {
+      return res.status(409).json({ error: 'Vision analysis already in progress' });
+    }
+
     visionService.processVideoVision(videoId, video.url)
-      .catch(error => {
-        console.error('Vision analysis process failed:', error);
+      .catch(async (error) => {
+        console.error('Vision analysis process failed:', error.message);
+        await prisma.video.update({
+          where: { id: videoId },
+          data: { visionStatus: 'failed' },
+        }).catch(() => {});
       });
 
-    res.json({ 
+    res.json({
       message: 'Vision analysis started',
       videoId,
-      status: 'processing'
+      status: 'processing',
     });
-
   } catch (error) {
-    console.error('Error starting vision analysis:', error);
+    console.error('Error starting vision analysis:', error.message);
     res.status(500).json({ error: 'Failed to start vision analysis' });
   }
 });
 
-// Process both transcription and vision analysis
+// Process both transcription and vision analysis (owner-scoped + atomic claims)
 router.post('/process/:videoId', authenticateToken, async (req, res) => {
   try {
     const { videoId } = req.params;
-    
-    // Verify video belongs to user
+
     const video = await prisma.video.findFirst({
       where: {
         id: videoId,
-        userId: req.user.userId
-      }
+        userId: req.user.userId,
+      },
     });
 
     if (!video) {
       return res.status(404).json({ error: 'Video not found' });
     }
 
-    const promises = [];
-    const results = { transcription: null, vision: null };
+    let startedTranscription = false;
+    let startedVision = false;
 
-    // Start transcription if not completed
-    if (video.transcriptionStatus !== 'completed' && video.transcriptionStatus !== 'processing') {
-      promises.push(
+    if (video.transcriptionStatus !== 'completed') {
+      startedTranscription = await claimVideoStage(videoId, 'transcriptionStatus');
+      if (startedTranscription) {
         transcriptionService.processVideoTranscription(videoId, video.url)
-          .then(result => { results.transcription = result; })
-          .catch(error => {
-            console.error('Transcription failed:', error);
-            results.transcription = { error: error.message };
-          })
-      );
+          .catch(async (error) => {
+            console.error('Transcription failed:', error.message);
+            await prisma.video.update({
+              where: { id: videoId },
+              data: { transcriptionStatus: 'failed' },
+            }).catch(() => {});
+          });
+      }
     }
 
-    // Start vision analysis if not completed
-    if (video.visionStatus !== 'completed' && video.visionStatus !== 'processing') {
-      promises.push(
+    if (video.visionStatus !== 'completed') {
+      startedVision = await claimVideoStage(videoId, 'visionStatus');
+      if (startedVision) {
         visionService.processVideoVision(videoId, video.url)
-          .then(result => { results.vision = result; })
-          .catch(error => {
-            console.error('Vision analysis failed:', error);
-            results.vision = { error: error.message };
-          })
-      );
+          .catch(async (error) => {
+            console.error('Vision analysis failed:', error.message);
+            await prisma.video.update({
+              where: { id: videoId },
+              data: { visionStatus: 'failed' },
+            }).catch(() => {});
+          });
+      }
     }
 
-    if (promises.length === 0) {
+    if (!startedTranscription && !startedVision) {
       return res.status(400).json({ error: 'Video processing already completed or in progress' });
     }
 
-    // Start processing (don't wait for completion)
-    Promise.all(promises).then(() => {
-      console.log(`Processing completed for video ${videoId}`);
-    });
-
-    res.json({ 
+    res.json({
       message: 'Video processing started',
       videoId,
       processing: {
-        transcription: video.transcriptionStatus !== 'completed',
-        vision: video.visionStatus !== 'completed'
-      }
+        transcription: startedTranscription,
+        vision: startedVision,
+      },
     });
-
   } catch (error) {
-    console.error('Error starting video processing:', error);
+    console.error('Error starting video processing:', error.message);
     res.status(500).json({ error: 'Failed to start video processing' });
   }
 });
 
-// Get processing status
+// Get processing status (owner-scoped)
 router.get('/status/:videoId', authenticateToken, async (req, res) => {
   try {
     const { videoId } = req.params;
-    
+
     const video = await prisma.video.findFirst({
       where: {
         id: videoId,
-        userId: req.user.userId
+        userId: req.user.userId,
       },
       select: {
         id: true,
         title: true,
         transcriptionStatus: true,
         visionStatus: true,
-        transcript: true,
+        transcript: {
+          select: {
+            id: true,
+            processedLanguages: true,
+            processingStatus: true,
+            updatedAt: true,
+          },
+        },
         tags: {
           select: {
             id: true,
             label: true,
             confidence: true,
             type: true,
-            timestamp: true
-          }
-        }
-      }
+            timestamp: true,
+          },
+        },
+      },
     });
 
     if (!video) {
@@ -198,62 +210,37 @@ router.get('/status/:videoId', authenticateToken, async (req, res) => {
       title: video.title,
       transcription: {
         status: video.transcriptionStatus,
-        hasTranscript: !!video.transcript
+        hasTranscript: Boolean(video.transcript),
+        processedLanguages: video.transcript?.processedLanguages || [],
       },
       vision: {
         status: video.visionStatus,
-        tagCount: video.tags.length
+        tagCount: video.tags.length,
       },
       tags: video.tags,
       isProcessing: video.transcriptionStatus === 'processing' || video.visionStatus === 'processing',
-      isCompleted: video.transcriptionStatus === 'completed' && video.visionStatus === 'completed'
+      isCompleted: video.transcriptionStatus === 'completed' && video.visionStatus === 'completed',
     });
-
   } catch (error) {
-    console.error('Error fetching processing status:', error);
+    console.error('Error fetching processing status:', error.message);
     res.status(500).json({ error: 'Failed to fetch processing status' });
   }
 });
 
-// Enhanced search with AI-powered features
+// Enhanced search (fixed: no string filter on transcript relation!)
 router.get('/search', authenticateToken, async (req, res) => {
   try {
     const { query, type } = req.query;
-    
-    if (!query) {
+
+    if (!query || typeof query !== 'string' || !query.trim()) {
       return res.status(400).json({ error: 'Search query is required' });
     }
 
-    let whereClause = {
-      userId: req.user.userId,
-      OR: [
-        { title: { contains: query, mode: 'insensitive' } },
-        { description: { contains: query, mode: 'insensitive' } },
-        { transcript: { contains: query, mode: 'insensitive' } },
-        {
-          tags: {
-            some: {
-              label: { contains: query, mode: 'insensitive' }
-            }
-          }
-        }
-      ]
-    };
-
-    // Filter by tag type if specified
-    if (type && type !== 'all') {
-      whereClause.tags = {
-        some: {
-          label: { contains: query, mode: 'insensitive' },
-          type: type
-        }
-      };
-      // Remove the general OR clause when filtering by type
-      whereClause.OR = whereClause.OR.filter(condition => !condition.tags);
-    }
+    const q = query.trim();
+    const queryLower = q.toLowerCase();
 
     const videos = await prisma.video.findMany({
-      where: whereClause,
+      where: { userId: req.user.userId },
       include: {
         tags: {
           select: {
@@ -261,99 +248,109 @@ router.get('/search', authenticateToken, async (req, res) => {
             label: true,
             confidence: true,
             type: true,
-            timestamp: true
+            timestamp: true,
           },
-          orderBy: { confidence: 'desc' }
-        }
+          orderBy: { confidence: 'desc' },
+        },
+        transcript: {
+          select: {
+            id: true,
+            transcriptions: true,
+            processedLanguages: true,
+            processingStatus: true,
+          },
+        },
       },
-      orderBy: { uploadDate: 'desc' }
+      orderBy: { uploadDate: 'desc' },
     });
 
-    // Add relevance scoring
-    const scoredVideos = videos.map(video => {
-      let relevanceScore = 0;
-      const queryLower = query.toLowerCase();
+    const scoredVideos = videos
+      .map((video) => {
+        let relevanceScore = 0;
 
-      // Title match (highest weight)
-      if (video.title.toLowerCase().includes(queryLower)) {
-        relevanceScore += 10;
-      }
+        const filteredTags = (video.tags || []).filter((tag) => {
+          const typeOk = !type || type === 'all' || tag.type === type;
+          return typeOk && tag.label?.toLowerCase().includes(queryLower);
+        });
 
-      // Description match
-      if (video.description && video.description.toLowerCase().includes(queryLower)) {
-        relevanceScore += 5;
-      }
+        const titleMatch = (!type || type === 'all') && video.title?.toLowerCase().includes(queryLower);
+        const descMatch = (!type || type === 'all') && video.description?.toLowerCase().includes(queryLower);
 
-      // Transcript match
-      if (video.transcript && video.transcript.toLowerCase().includes(queryLower)) {
-        relevanceScore += 3;
-      }
+        const transcriptMatches =
+          (!type || type === 'all') && video.transcript?.transcriptions
+            ? findTranscriptMatches(video.transcript.transcriptions, q)
+            : [];
+        const hasTranscriptText =
+          (!type || type === 'all') &&
+          (transcriptMatches.length > 0 ||
+            extractTranscriptText(video.transcript?.transcriptions).toLowerCase().includes(queryLower));
 
-      // Tag matches (weighted by confidence)
-      video.tags.forEach(tag => {
-        if (tag.label.toLowerCase().includes(queryLower)) {
-          relevanceScore += (tag.confidence || 0.5) * 2;
+        if (!titleMatch && !descMatch && filteredTags.length === 0 && !hasTranscriptText) {
+          return null;
         }
-      });
 
-      return { ...video, relevanceScore };
-    });
+        if (titleMatch) relevanceScore += 10;
+        if (descMatch) relevanceScore += 5;
+        if (hasTranscriptText) relevanceScore += 3 + transcriptMatches.length;
+        filteredTags.forEach((tag) => {
+          relevanceScore += (tag.confidence || 0.5) * 2;
+        });
 
-    // Sort by relevance score
-    scoredVideos.sort((a, b) => b.relevanceScore - a.relevanceScore);
+        return { ...video, relevanceScore, transcriptMatches };
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.relevanceScore - a.relevanceScore);
 
     res.json({
-      query,
+      query: q,
       type: type || 'all',
       results: scoredVideos,
-      count: scoredVideos.length
+      count: scoredVideos.length,
     });
-
   } catch (error) {
-    console.error('Error performing AI search:', error);
+    console.error('Error performing AI search:', error.message);
     res.status(500).json({ error: 'Failed to perform search' });
   }
 });
 
-// Get tag statistics
+// Get tag statistics (owner-scoped)
 router.get('/tags/stats', authenticateToken, async (req, res) => {
   try {
     const tagStats = await prisma.tag.groupBy({
       by: ['type'],
       where: {
         video: {
-          userId: req.user.userId
-        }
+          userId: req.user.userId,
+        },
       },
       _count: {
-        type: true
-      }
+        type: true,
+      },
     });
 
     const topTags = await prisma.tag.findMany({
       where: {
         video: {
-          userId: req.user.userId
-        }
+          userId: req.user.userId,
+        },
       },
       select: {
         label: true,
         type: true,
-        confidence: true
+        confidence: true,
       },
       orderBy: {
-        confidence: 'desc'
+        confidence: 'desc',
       },
-      take: 20
+      take: 20,
     });
 
     res.json({
       byType: tagStats,
-      topTags: topTags
+      topTags,
     });
-
   } catch (error) {
-    console.error('Error fetching tag statistics:', error);
+    console.error('Error fetching tag statistics:', error.message);
     res.status(500).json({ error: 'Failed to fetch tag statistics' });
   }
 });

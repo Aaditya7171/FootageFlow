@@ -1,50 +1,53 @@
 const express = require('express');
-const { PrismaClient } = require('@prisma/client');
+const prisma = require('../services/prisma');
 const { authenticateToken } = require('../auth');
-const memoryStorage = require('../services/memoryStorage');
+const { extractTranscriptText, findTranscriptMatches } = require('../services/mediaUtils');
 
 const router = express.Router();
-const prisma = new PrismaClient();
 
-// Check if database is available
-let isDatabaseAvailable = true;
-
-async function checkDatabaseConnection() {
-  try {
-    await prisma.$connect();
-    isDatabaseAvailable = true;
-  } catch (error) {
-    console.warn('⚠️ Database unavailable, using memory storage');
-    isDatabaseAvailable = false;
-  }
-}
+const VIDEO_INCLUDE = {
+  tags: {
+    select: {
+      id: true,
+      label: true,
+      confidence: true,
+      type: true,
+      timestamp: true,
+      createdAt: true,
+    },
+    orderBy: { confidence: 'desc' },
+  },
+  transcript: {
+    select: {
+      id: true,
+      transcriptions: true,
+      processedLanguages: true,
+      processingStatus: true,
+      createdAt: true,
+      updatedAt: true,
+    },
+  },
+};
 
 // Get all videos for authenticated user
 router.get('/', authenticateToken, async (req, res) => {
   try {
-    // Use memory storage by default for development
-    console.log(`📹 Fetching videos for user: ${req.user.userId}`);
-
-    let videos = await memoryStorage.getVideosByUser(req.user.userId);
-    console.log(`📹 Found ${videos.length} videos in memory storage`);
-
-    // Add tags and transcripts to each video
-    for (let video of videos) {
-      video.tags = await memoryStorage.getTagsByVideoId(video.id) || [];
-      video.transcript = await memoryStorage.getTranscriptByVideoId(video.id) || null;
-      console.log(`🏷️ Video ${video.id} has ${video.tags.length} tags`);
-    }
+    const videos = await prisma.video.findMany({
+      where: { userId: req.user.userId },
+      include: VIDEO_INCLUDE,
+      orderBy: { uploadDate: 'desc' },
+    });
 
     res.json({
       success: true,
-      videos
+      videos,
     });
   } catch (error) {
-    console.error('Error fetching videos:', error);
+    console.error('Error fetching videos:', error.message);
     res.status(500).json({
       success: false,
       error: 'Failed to fetch videos',
-      details: process.env.NODE_ENV === 'development' ? error.message : undefined
+      details: process.env.NODE_ENV === 'development' ? error.message : undefined,
     });
   }
 });
@@ -52,180 +55,154 @@ router.get('/', authenticateToken, async (req, res) => {
 // Search videos (must come before /:id route)
 router.get('/search', authenticateToken, async (req, res) => {
   try {
-    const { query } = req.query;
+    const rawQuery = typeof req.query.query === 'string' ? req.query.query.trim() : '';
 
-    if (!query) {
+    if (!rawQuery) {
       return res.status(400).json({ error: 'Search query is required' });
     }
 
-    // Search in video titles, descriptions, and tags
+    const qLower = rawQuery.toLowerCase();
+
+    // Load owner-scoped videos with tags and multilingual transcripts from PostgreSQL
     const videos = await prisma.video.findMany({
-      where: {
-        userId: req.user.userId,
-        OR: [
-          { title: { contains: query, mode: 'insensitive' } },
-          { description: { contains: query, mode: 'insensitive' } },
-          {
-            tags: {
-              some: {
-                label: { contains: query, mode: 'insensitive' }
-              }
-            }
-          },
-          {
-            transcript: {
-              transcriptions: {
-                path: '$',
-                string_contains: query
-              }
-            }
-          }
-        ]
-      },
-      include: {
-        tags: {
-          select: {
-            id: true,
-            label: true,
-            confidence: true,
-            type: true,
-            timestamp: true
-          }
-        },
-        transcript: {
-          select: {
-            id: true,
-            transcriptions: true,
-            processedLanguages: true,
-            processingStatus: true,
-            createdAt: true
-          }
-        }
-      },
-      orderBy: { uploadDate: 'desc' }
+      where: { userId: req.user.userId },
+      include: VIDEO_INCLUDE,
+      orderBy: { uploadDate: 'desc' },
     });
 
-    res.json(videos);
+    const matched = videos
+      .map((video) => {
+        const titleMatch = video.title?.toLowerCase().includes(qLower);
+        const descMatch = video.description?.toLowerCase().includes(qLower);
+        const tagMatches = (video.tags || []).filter((t) =>
+          t.label?.toLowerCase().includes(qLower)
+        );
+        const transcriptMatches = video.transcript?.transcriptions
+          ? findTranscriptMatches(video.transcript.transcriptions, rawQuery)
+          : [];
+        const plainTextMatch =
+          transcriptMatches.length > 0 ||
+          extractTranscriptText(video.transcript?.transcriptions)
+            .toLowerCase()
+            .includes(qLower);
+
+        if (!titleMatch && !descMatch && tagMatches.length === 0 && !plainTextMatch) {
+          return null;
+        }
+
+        const relevanceScore =
+          (titleMatch ? 10 : 0) +
+          (descMatch ? 5 : 0) +
+          tagMatches.length * 3 +
+          transcriptMatches.length * 2 +
+          (plainTextMatch && transcriptMatches.length === 0 ? 1 : 0);
+
+        return {
+          ...video,
+          relevanceScore,
+          matches: {
+            title: Boolean(titleMatch),
+            description: Boolean(descMatch),
+            tags: tagMatches,
+            transcripts: transcriptMatches,
+          },
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.relevanceScore - a.relevanceScore);
+
+    res.json(matched);
   } catch (error) {
-    console.error('Error searching videos:', error);
+    console.error('Error searching videos:', error.message);
     res.status(500).json({ error: 'Failed to search videos' });
   }
 });
 
-// Get single video by ID
+// Get single video by ID (owner-scoped)
 router.get('/:id', authenticateToken, async (req, res) => {
   try {
-    console.log(`📹 Fetching single video: ${req.params.id} for user: ${req.user.userId}`);
-
-    const video = await memoryStorage.getVideoById(req.params.id, req.user.userId);
-
-    if (!video) {
-      console.log(`❌ Video ${req.params.id} not found for user ${req.user.userId}`);
-      return res.status(404).json({
-        success: false,
-        error: 'Video not found'
-      });
-    }
-
-    // Add tags and transcript
-    video.tags = await memoryStorage.getTagsByVideoId(video.id) || [];
-    video.transcript = await memoryStorage.getTranscriptByVideoId(video.id) || null;
-
-    console.log(`✅ Found video ${video.id} with ${video.tags.length} tags`);
+    const video = await prisma.video.findFirst({
+      where: {
+        id: req.params.id,
+        userId: req.user.userId,
+      },
+      include: VIDEO_INCLUDE,
+    });
 
     if (!video) {
       return res.status(404).json({
         success: false,
-        error: 'Video not found'
+        error: 'Video not found',
       });
     }
 
     res.json({
       success: true,
-      video
+      video,
     });
   } catch (error) {
-    console.error('Error fetching video:', error);
+    console.error('Error fetching video:', error.message);
     res.status(500).json({
       success: false,
       error: 'Failed to fetch video',
-      details: process.env.NODE_ENV === 'development' ? error.message : undefined
+      details: process.env.NODE_ENV === 'development' ? error.message : undefined,
     });
   }
 });
 
-// Update video metadata
+// Update video metadata (owner-scoped)
 router.put('/:id', authenticateToken, async (req, res) => {
   try {
     const { title, description } = req.body;
 
-    const video = await prisma.video.findFirst({
+    const existing = await prisma.video.findFirst({
       where: {
         id: req.params.id,
-        userId: req.user.userId
-      }
+        userId: req.user.userId,
+      },
     });
 
-    if (!video) {
+    if (!existing) {
       return res.status(404).json({ error: 'Video not found' });
     }
 
     const updatedVideo = await prisma.video.update({
-      where: { id: req.params.id },
+      where: { id: existing.id },
       data: {
-        ...(title && { title }),
-        ...(description && { description })
+        ...(typeof title === 'string' && title.trim() && { title: title.trim() }),
+        ...(typeof description === 'string' && { description }),
       },
-      include: {
-        tags: {
-          select: {
-            id: true,
-            label: true,
-            confidence: true,
-            type: true,
-            timestamp: true
-          }
-        },
-        transcript: {
-          select: {
-            id: true,
-            fullText: true,
-            segments: true,
-            createdAt: true
-          }
-        }
-      }
+      include: VIDEO_INCLUDE,
     });
 
     res.json(updatedVideo);
   } catch (error) {
-    console.error('Error updating video:', error);
+    console.error('Error updating video:', error.message);
     res.status(500).json({ error: 'Failed to update video' });
   }
 });
 
-// Delete video
+// Delete video record (owner-scoped; does not delete external Cloudinary asset)
 router.delete('/:id', authenticateToken, async (req, res) => {
   try {
     const video = await prisma.video.findFirst({
       where: {
         id: req.params.id,
-        userId: req.user.userId
-      }
+        userId: req.user.userId,
+      },
     });
 
     if (!video) {
       return res.status(404).json({ error: 'Video not found' });
     }
 
-    // Delete video and related data (cascading delete handles tags)
     await prisma.video.delete({
-      where: { id: req.params.id }
+      where: { id: video.id },
     });
 
     res.json({ message: 'Video deleted successfully' });
   } catch (error) {
-    console.error('Error deleting video:', error);
+    console.error('Error deleting video:', error.message);
     res.status(500).json({ error: 'Failed to delete video' });
   }
 });
