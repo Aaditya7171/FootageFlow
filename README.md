@@ -1,74 +1,34 @@
-# FootageFlow - AI-Powered Video Management Platform
+<div align="center">
+  <img src="frontend/public/footage-flow.png" alt="FootageFlow Logo" width="68" />
+  <h1>FootageFlow</h1>
+  <p>An AI-powered workspace for uploading videos, searching what was said inside them, and stitching stories together.</p>
+  <p><a href="https://footageflow.voidaditya.in">Live App</a> · <em>Currently under active development</em></p>
+</div>
 
-Transform your videos with artificial intelligence. FootageFlow is a cutting-edge video management platform that uses advanced AI to transcribe, analyze, and create compelling stories from your video content.
+---
 
- **Live Demo**: https://footage-flow-zeta.vercel.app
+> **Note:** This project is still under active development — things may change or break as features are refined.
 
-![FootageFlow Interface](frontend/public/footage-flow.png)
+## Features
+
+- **Cloud Uploads** — Upload videos to Cloudinary with staged progress tracking and background processing.
+- **Auto Transcription** — Generates timestamped multilingual transcripts using Groq Whisper with Deepgram fallback.
+- **Moment Search** — Search titles, tags, and spoken words, then jump straight to the exact timestamp.
+- **Readable Transcripts** — Preview lines under the video or open the full transcript with search highlighting and `.txt` / `.srt` / `.vtt` export.
+- **AI Stories** — Turn one or multiple videos into a written story or a stitched MP4 using Gemini and FFmpeg.
+- **Retryable Rendering** — Tracks real rendering states and lets you retry failed video renders without re-running AI planning.
+- **Auth & Feedback** — Firebase Auth (Google & Email/Password) with owner-scoped data and a built-in feedback form.
 
 ## Tech Stack
 
-### Backend
-- Node.js with Express.js
-- PostgreSQL (Neon.tech)
-- Prisma ORM
-- Google OAuth2 + JWT
-- Cloudinary for video storage
-- OpenAI GPT-4, Whisper
-- Google Cloud Vision API
-- AssemblyAI
+- **Frontend:** React, Vite, TypeScript, Tailwind CSS, Framer Motion
+- **Backend:** Node.js, Express, Prisma, PostgreSQL (Neon)
+- **Media & AI:** Cloudinary, FFmpeg, Google Gemini, Groq Whisper, Deepgram
+- **Auth & Email:** Firebase Auth, JWT, EmailJS
+- **Hosting:** Vercel & Render
 
-### Frontend
-- React 18 with TypeScript and Vite
-- Tailwind CSS
-- Framer Motion
-- React Router
-- Axios
+---
 
-## Quick Start
-
-### Prerequisites
-- Node.js 24.x and its bundled npm
-- Modern web browser (Chrome, Firefox, Safari, Edge)
-
-### Frontend
-
-Run `npm ci` and `npm run dev` from `frontend/`. Vite serves the app on port `5173` and proxies `/api` to the backend on port `5175` by default. Set `API_PROXY_TARGET` in `frontend/.env.local` if your backend uses a different origin.
-
-Use `VITE_FIREBASE_*` for the Firebase web configuration. For Vercel, set the root directory to `frontend` and configure `VITE_API_URL` with the deployed backend origin alongside the Firebase settings. `npm run build` type-checks the app and writes the production bundle to `frontend/dist/`.
-
-## API Endpoints
-
-### Authentication
-- `GET /auth/google` - Initiate Google OAuth
-- `GET /auth/google/callback` - OAuth callback
-- `POST /auth/logout` - Logout user
-- `GET /auth/me` - Get current user info
-
-### Videos
-- `GET /api/videos` - Get user videos with tags
-- `GET /api/videos/:id` - Get single video details
-- `PUT /api/videos/:id` - Update video metadata
-- `DELETE /api/videos/:id` - Delete video and related data
-- `GET /api/videos/search?query=...` - Basic video search
-
-### Upload
-- `POST /api/upload` - Upload video (triggers AI processing)
-- `GET /api/upload/status/:videoId` - Get upload status
-
-### AI Processing
-- `POST /api/ai/transcribe/:videoId` - Start transcription
-- `POST /api/ai/analyze/:videoId` - Start vision analysis
-- `POST /api/ai/process/:videoId` - Start both transcription and vision
-- `GET /api/ai/status/:videoId` - Get processing status
-- `GET /api/ai/search?query=...&type=...` - Enhanced AI search
-- `GET /api/ai/tags/stats` - Get tag statistics
-
-### Stories
-- `POST /api/stories/generate` - Generate new story
-- `GET /api/stories` - Get user stories
-- `GET /api/stories/:id` - Get single story
-- `DELETE /api/stories/:id` - Delete story
-- `GET /api/stories/:id/status` - Get story generation status
-- `POST /api/stories/:id/regenerate` - Regenerate story
-- `GET /api/stories/suggestions/prompts` - Get story prompt suggestions
+<p align="center">
+  <img src="frontend/public/FootageFlow.png" alt="FootageFlow Preview" width="95%" />
+</p>
