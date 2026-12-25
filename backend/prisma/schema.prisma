@@ -29,6 +29,7 @@ model User {
 
   videos Video[]
   stories Story[]
+  feedbacks Feedback[]
 
   @@map("users")
 }
@@ -120,6 +121,22 @@ model Transcript {
   video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
 
   @@map("transcripts")
+}
+
+model Feedback {
+  id        String   @id @default(cuid())
+  userId    String?
+  name      String?
+  email     String
+  rating    Int
+  message   String?  @db.Text
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([createdAt])
+  @@map("feedback")
 }
 
 
