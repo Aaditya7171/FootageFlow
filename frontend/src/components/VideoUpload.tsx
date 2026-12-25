@@ -290,10 +290,16 @@ const VideoUpload: React.FC<VideoUploadProps> = ({ onUploadComplete, onClose }) 
                   <p className="text-white/60 text-sm">
                     Please don't close this window while uploading
                   </p>
-                  <div className="flex items-center justify-center space-x-2 text-white/50 text-xs">
-                    <div className="w-1 h-1 bg-white/50 rounded-full animate-pulse" />
-                    <span>Processing video...</span>
-                    <div className="w-1 h-1 bg-white/50 rounded-full animate-pulse" />
+                  <div className="flex items-center justify-center space-x-2 text-white/60 text-xs">
+                    <div className="w-1 h-1 bg-white/60 rounded-full animate-pulse" />
+                    <span>
+                      {uploadProgress < 50
+                        ? 'Sending file to server...'
+                        : uploadProgress < 100
+                        ? 'Uploading to cloud storage & saving...'
+                        : 'Finalizing...'}
+                    </span>
+                    <div className="w-1 h-1 bg-white/60 rounded-full animate-pulse" />
                   </div>
                 </div>
               </motion.div>

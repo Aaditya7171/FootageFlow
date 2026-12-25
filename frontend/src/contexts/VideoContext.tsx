@@ -11,10 +11,14 @@ export interface Tag {
 
 export interface Transcript {
   id: string;
-  fullText: string;
+  fullText?: string;
   segments?: any[];
+  transcriptions?: Record<string, any>;
+  processedLanguages?: string[];
+  processingStatus?: string;
   language?: string;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface Video {
@@ -99,6 +103,20 @@ export const VideoProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   const uploadVideo = useCallback(async (file: File, title?: string, description?: string): Promise<Video> => {
     const uploadId = `upload_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
     const videoTitle = title || `Video ${new Date().toLocaleDateString()}`;
+    let cloudProgressTimer: ReturnType<typeof setInterval> | null = null;
+
+    const updateProgress = (pct: number) => {
+      const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+      setUploadProgress(clamped);
+      setUploadingVideos((prev) => {
+        const newMap = new Map(prev);
+        const uploadData = newMap.get(uploadId);
+        if (uploadData) {
+          newMap.set(uploadId, { ...uploadData, progress: clamped });
+        }
+        return newMap;
+      });
+    };
 
     try {
       setLoading(true);
@@ -124,23 +142,30 @@ export const VideoProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         timeout: 600000, // 10 minutes timeout for large files
         onUploadProgress: (progressEvent) => {
           if (progressEvent.total) {
-            const percentCompleted = Math.round((progressEvent.loaded * 100) / progressEvent.total);
-            setUploadProgress(percentCompleted);
+            const rawPercent = (progressEvent.loaded * 100) / progressEvent.total;
+            // Browser -> backend transfer maps to 0-50%; backend -> Cloudinary takes the remaining time
+            const mappedPercent = Math.round(rawPercent * 0.5);
+            updateProgress(Math.min(mappedPercent, 50));
 
-            // Update uploading video progress
-            setUploadingVideos(prev => {
-              const newMap = new Map(prev);
-              const uploadData = newMap.get(uploadId);
-              if (uploadData) {
-                newMap.set(uploadId, { ...uploadData, progress: percentCompleted });
-              }
-              return newMap;
-            });
-
-            console.log(`Upload progress: ${percentCompleted}%`);
+            if (rawPercent >= 100 && !cloudProgressTimer) {
+              let simulated = 50;
+              cloudProgressTimer = setInterval(() => {
+                simulated = Math.min(95, simulated + (simulated < 75 ? 4 : simulated < 88 ? 2 : 1));
+                updateProgress(simulated);
+                if (simulated >= 95 && cloudProgressTimer) {
+                  clearInterval(cloudProgressTimer);
+                  cloudProgressTimer = null;
+                }
+              }, 600);
+            }
           }
         },
       });
+
+      if (cloudProgressTimer) {
+        clearInterval(cloudProgressTimer);
+        cloudProgressTimer = null;
+      }
 
       const newVideo = response.data.video;
 
@@ -161,6 +186,10 @@ export const VideoProvider: React.FC<{ children: ReactNode }> = ({ children }) =
 
       return newVideo;
     } catch (err: any) {
+      if (cloudProgressTimer) {
+        clearInterval(cloudProgressTimer);
+        cloudProgressTimer = null;
+      }
       const errorMessage = err.response?.data?.error || 'Failed to upload video';
       setError(errorMessage);
       setUploadProgress(0);
@@ -174,6 +203,9 @@ export const VideoProvider: React.FC<{ children: ReactNode }> = ({ children }) =
 
       throw new Error(errorMessage);
     } finally {
+      if (cloudProgressTimer) {
+        clearInterval(cloudProgressTimer);
+      }
       setLoading(false);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
