@@ -5,38 +5,38 @@ const authService = require('./services/authService');
 
 const prisma = new PrismaClient();
 
+const getJwtSecret = () => {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    throw new Error('JWT_SECRET environment variable is not configured');
+  }
+  return secret;
+};
+
 module.exports = (passport) => {
-  // Only initialize Google OAuth if credentials are available (for backward compatibility)
+  // Only initialize Google OAuth if credentials are available (legacy fallback flow)
   if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
+    const callbackURL = process.env.GOOGLE_CALLBACK_URL || '/api/auth/google/callback';
     passport.use(
       new GoogleStrategy(
         {
           clientID: process.env.GOOGLE_CLIENT_ID,
           clientSecret: process.env.GOOGLE_CLIENT_SECRET,
-          callbackURL: '/auth/google/callback',
+          callbackURL,
         },
-      async (accessToken, refreshToken, profile, done) => {
-        try {
-          console.log('Google OAuth Profile:', {
-            id: profile.id,
-            email: profile.emails?.[0]?.value,
-            name: profile.displayName
-          });
-
-          // Use authService to create or update OAuth user
-          const user = await authService.createOrUpdateOAuthUser(profile);
-
-          console.log('OAuth user processed:', user.email);
-          return done(null, user);
-        } catch (error) {
-          console.error('Error in Google OAuth strategy:', error);
-          return done(error, null);
+        async (accessToken, refreshToken, profile, done) => {
+          try {
+            const user = await authService.createOrUpdateOAuthUser(profile);
+            return done(null, user);
+          } catch (error) {
+            console.error('Error in Google OAuth strategy:', error.message);
+            return done(error, null);
+          }
         }
-      }
-    )
-  );
+      )
+    );
   } else {
-    console.log('⚠️  Google OAuth credentials not found. Using Firebase authentication only.');
+    console.log('ℹ️  Google OAuth credentials not set. Using Firebase authentication.');
   }
 
   passport.serializeUser((user, done) => {
@@ -56,21 +56,24 @@ module.exports = (passport) => {
 };
 
 // JWT utility functions
-const generateToken = (user) => {
-  return jwt.sign(
-    {
-      userId: user.id,
-      email: user.email,
-      name: user.name
-    },
-    process.env.JWT_SECRET,
-    { expiresIn: '7d' }
-  );
+const generateToken = (userOrPayload, expiresIn) => {
+  const secret = getJwtSecret();
+  const payload = userOrPayload && userOrPayload.id
+    ? {
+        userId: userOrPayload.id,
+        email: userOrPayload.email,
+        name: userOrPayload.name
+      }
+    : userOrPayload;
+
+  return jwt.sign(payload, secret, {
+    expiresIn: expiresIn || process.env.JWT_EXPIRY || '7d'
+  });
 };
 
 const verifyToken = (token) => {
   try {
-    return jwt.verify(token, process.env.JWT_SECRET);
+    return jwt.verify(token, getJwtSecret());
   } catch (error) {
     return null;
   }
@@ -86,7 +89,7 @@ const authenticateToken = (req, res, next) => {
   }
 
   const decoded = verifyToken(token);
-  if (!decoded) {
+  if (!decoded || !decoded.userId) {
     return res.status(403).json({ error: 'Invalid or expired token' });
   }
 

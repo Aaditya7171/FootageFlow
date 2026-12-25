@@ -1,25 +1,42 @@
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const validator = require('validator');
 const { PrismaClient } = require('@prisma/client');
+const emailService = require('./emailService');
 
 const prisma = new PrismaClient();
 
+const MAX_OTP_ATTEMPTS = 5;
+const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const otpAttemptTracker = new Map();
+
 class AuthService {
   constructor() {
-    this.jwtSecret = process.env.JWT_SECRET || 'your-super-secret-jwt-key';
     this.jwtExpiry = process.env.JWT_EXPIRY || '7d';
   }
 
+  getJwtSecret() {
+    const secret = process.env.JWT_SECRET;
+    if (!secret) {
+      throw new Error('JWT_SECRET environment variable is not configured');
+    }
+    return secret;
+  }
+
   // Generate JWT token
-  generateToken(userId) {
-    return jwt.sign({ userId }, this.jwtSecret, { expiresIn: this.jwtExpiry });
+  generateToken(userId, expiresIn) {
+    return jwt.sign(
+      { userId },
+      this.getJwtSecret(),
+      { expiresIn: expiresIn || this.jwtExpiry }
+    );
   }
 
   // Verify JWT token
   verifyToken(token) {
     try {
-      return jwt.verify(token, this.jwtSecret);
+      return jwt.verify(token, this.getJwtSecret());
     } catch (error) {
       throw new Error('Invalid token');
     }
@@ -38,12 +55,25 @@ class AuthService {
 
   // Validate email
   validateEmail(email) {
-    return validator.isEmail(email);
+    return typeof email === 'string' && validator.isEmail(email);
   }
 
-  // Generate OTP
+  // Cryptographically secure 6-digit OTP
   generateOTP() {
-    return Math.floor(100000 + Math.random() * 900000).toString();
+    return crypto.randomInt(100000, 1000000).toString();
+  }
+
+  hashOTP(otp) {
+    return crypto.createHash('sha256').update(String(otp)).digest('hex');
+  }
+
+  verifyHashedOTP(providedOTP, storedHash) {
+    if (!providedOTP || !storedHash) return false;
+    const providedHash = this.hashOTP(providedOTP);
+    const a = Buffer.from(providedHash, 'utf8');
+    const b = Buffer.from(String(storedHash), 'utf8');
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
   }
 
   // Find user by email
@@ -53,7 +83,18 @@ class AuthService {
         where: { email: email.toLowerCase() }
       });
     } catch (error) {
-      console.error('Find user by email error:', error);
+      console.error('Find user by email error:', error.message);
+      return null;
+    }
+  }
+
+  async findUserByUsername(username) {
+    try {
+      return await prisma.user.findUnique({
+        where: { username: username.toLowerCase() }
+      });
+    } catch (error) {
+      console.error('Find user by username error:', error.message);
       return null;
     }
   }
@@ -67,9 +108,9 @@ class AuthService {
     const hasSpecialChar = /[!@#$%^&*(),.?":{}|<>]/.test(password);
 
     return {
-      isValid: password.length >= minLength && hasUpperCase && hasLowerCase && hasNumbers,
+      isValid: typeof password === 'string' && password.length >= minLength && hasUpperCase && hasLowerCase && hasNumbers,
       errors: {
-        minLength: password.length < minLength,
+        minLength: !password || password.length < minLength,
         hasUpperCase: !hasUpperCase,
         hasLowerCase: !hasLowerCase,
         hasNumbers: !hasNumbers,
@@ -78,752 +119,556 @@ class AuthService {
     };
   }
 
-  // Register new user
+  formatPasswordError(validation) {
+    const errors = [];
+    if (validation.errors.minLength) errors.push('at least 8 characters');
+    if (validation.errors.hasUpperCase) errors.push('one uppercase letter');
+    if (validation.errors.hasLowerCase) errors.push('one lowercase letter');
+    if (validation.errors.hasNumbers) errors.push('one number');
+    return `Password must contain ${errors.join(', ')}`;
+  }
+
+  // Register new local user
   async register(userData) {
     const { username, email, password, confirmPassword } = userData;
 
-    try {
-      // Validation
-      if (!username || !email || !password || !confirmPassword) {
-        throw new Error('All fields are required');
-      }
-
-      if (username.length < 3) {
-        throw new Error('Username must be at least 3 characters long');
-      }
-
-      if (!this.validateEmail(email)) {
-        throw new Error('Please provide a valid email address');
-      }
-
-      if (password !== confirmPassword) {
-        throw new Error('Passwords do not match');
-      }
-
-      const passwordValidation = this.validatePassword(password);
-      if (!passwordValidation.isValid) {
-        const errors = [];
-        if (passwordValidation.errors.minLength) errors.push('at least 8 characters');
-        if (passwordValidation.errors.hasUpperCase) errors.push('one uppercase letter');
-        if (passwordValidation.errors.hasLowerCase) errors.push('one lowercase letter');
-        if (passwordValidation.errors.hasNumbers) errors.push('one number');
-        
-        throw new Error(`Password must contain ${errors.join(', ')}`);
-      }
-
-      // Check if user already exists
-      const existingUser = await prisma.user.findFirst({
-        where: {
-          OR: [
-            { email: email.toLowerCase() },
-            { username: username.toLowerCase() }
-          ]
-        }
-      });
-
-      if (existingUser) {
-        if (existingUser.email === email.toLowerCase()) {
-          throw new Error('Email is already registered');
-        }
-        if (existingUser.username === username.toLowerCase()) {
-          throw new Error('Username is already taken');
-        }
-      }
-
-      // Hash password
-      const hashedPassword = await this.hashPassword(password);
-
-      // Create user
-      const user = await prisma.user.create({
-        data: {
-          username: username.toLowerCase(),
-          email: email.toLowerCase(),
-          password: hashedPassword,
-          provider: 'local',
-          isEmailVerified: false
-        }
-      });
-
-      // Generate token
-      const token = this.generateToken(user.id);
-
-      // Welcome email is now handled by frontend EmailJS service
-      console.log('✅ User registered successfully. Welcome email will be sent via frontend.');
-
-      return {
-        success: true,
-        user: {
-          id: user.id,
-          username: user.username,
-          email: user.email,
-          provider: user.provider,
-          isEmailVerified: user.isEmailVerified,
-          createdAt: user.createdAt
-        },
-        token
-      };
-
-    } catch (error) {
-      console.error('Registration error:', error);
-      throw error;
+    if (!username || !email || !password || !confirmPassword) {
+      throw new Error('All fields are required');
     }
+
+    if (username.length < 3) {
+      throw new Error('Username must be at least 3 characters long');
+    }
+
+    if (!this.validateEmail(email)) {
+      throw new Error('Please provide a valid email address');
+    }
+
+    if (password !== confirmPassword) {
+      throw new Error('Passwords do not match');
+    }
+
+    const passwordValidation = this.validatePassword(password);
+    if (!passwordValidation.isValid) {
+      throw new Error(this.formatPasswordError(passwordValidation));
+    }
+
+    const normalizedEmail = email.toLowerCase();
+    const normalizedUsername = username.toLowerCase();
+
+    const existingUser = await prisma.user.findFirst({
+      where: {
+        OR: [
+          { email: normalizedEmail },
+          { username: normalizedUsername }
+        ]
+      }
+    });
+
+    if (existingUser) {
+      if (existingUser.email === normalizedEmail) {
+        throw new Error('Email is already registered');
+      }
+      if (existingUser.username === normalizedUsername) {
+        throw new Error('Username is already taken');
+      }
+    }
+
+    const hashedPassword = await this.hashPassword(password);
+
+    const user = await prisma.user.create({
+      data: {
+        username: normalizedUsername,
+        email: normalizedEmail,
+        password: hashedPassword,
+        provider: 'local',
+        isEmailVerified: false
+      }
+    });
+
+    const token = this.generateToken(user.id);
+
+    // Send welcome email once, best effort
+    emailService.sendWelcomeEmail(user.email, user.name || user.username).catch((err) => {
+      console.warn('⚠️ Welcome email failed (best effort):', err.message);
+    });
+
+    return {
+      success: true,
+      user: {
+        id: user.id,
+        username: user.username,
+        email: user.email,
+        provider: user.provider,
+        isEmailVerified: user.isEmailVerified,
+        createdAt: user.createdAt
+      },
+      token
+    };
   }
 
-  // Login user
+  // Login local user
   async login(credentials) {
     const { emailOrUsername, password } = credentials;
 
-    try {
-      // Validation
-      if (!emailOrUsername || !password) {
-        throw new Error('Email/username and password are required');
-      }
-
-      // Find user by email or username
-      const user = await prisma.user.findFirst({
-        where: {
-          OR: [
-            { email: emailOrUsername.toLowerCase() },
-            { username: emailOrUsername.toLowerCase() }
-          ],
-          provider: 'local'
-        }
-      });
-
-      if (!user) {
-        throw new Error('Invalid credentials');
-      }
-
-      // Check password
-      const isPasswordValid = await this.comparePassword(password, user.password);
-      if (!isPasswordValid) {
-        throw new Error('Invalid credentials');
-      }
-
-      // Update last login
-      await prisma.user.update({
-        where: { id: user.id },
-        data: { lastLogin: new Date() }
-      });
-
-      // Generate token
-      const token = this.generateToken(user.id);
-
-      return {
-        success: true,
-        user: {
-          id: user.id,
-          username: user.username,
-          email: user.email,
-          provider: user.provider,
-          isEmailVerified: user.isEmailVerified,
-          lastLogin: new Date(),
-          createdAt: user.createdAt
-        },
-        token
-      };
-
-    } catch (error) {
-      console.error('Login error:', error);
-      throw error;
+    if (!emailOrUsername || !password) {
+      throw new Error('Email/username and password are required');
     }
-  }
 
-  // Get user by ID
-  async getUserById(userId) {
-    try {
-      const user = await prisma.user.findUnique({
-        where: { id: userId },
-        select: {
-          id: true,
-          username: true,
-          email: true,
-          provider: true,
-          isEmailVerified: true,
-          lastLogin: true,
-          createdAt: true
-        }
-      });
-
-      if (!user) {
-        throw new Error('User not found');
+    const identifier = emailOrUsername.toLowerCase();
+    const user = await prisma.user.findFirst({
+      where: {
+        OR: [
+          { email: identifier },
+          { username: identifier }
+        ]
       }
+    });
 
-      return user;
-    } catch (error) {
-      console.error('Get user error:', error);
-      throw error;
+    if (!user || !user.password) {
+      throw new Error('Invalid credentials');
     }
-  }
 
-  // Change password
-  async changePassword(userId, passwords) {
-    const { currentPassword, newPassword, confirmNewPassword } = passwords;
-
-    try {
-      // Validation
-      if (!currentPassword || !newPassword || !confirmNewPassword) {
-        throw new Error('All password fields are required');
-      }
-
-      if (newPassword !== confirmNewPassword) {
-        throw new Error('New passwords do not match');
-      }
-
-      const passwordValidation = this.validatePassword(newPassword);
-      if (!passwordValidation.isValid) {
-        const errors = [];
-        if (passwordValidation.errors.minLength) errors.push('at least 8 characters');
-        if (passwordValidation.errors.hasUpperCase) errors.push('one uppercase letter');
-        if (passwordValidation.errors.hasLowerCase) errors.push('one lowercase letter');
-        if (passwordValidation.errors.hasNumbers) errors.push('one number');
-        
-        throw new Error(`New password must contain ${errors.join(', ')}`);
-      }
-
-      // Get user
-      const user = await prisma.user.findUnique({
-        where: { id: userId }
-      });
-
-      if (!user || user.provider !== 'local') {
-        throw new Error('User not found or not a local account');
-      }
-
-      // Verify current password
-      const isCurrentPasswordValid = await this.comparePassword(currentPassword, user.password);
-      if (!isCurrentPasswordValid) {
-        throw new Error('Current password is incorrect');
-      }
-
-      // Hash new password
-      const hashedNewPassword = await this.hashPassword(newPassword);
-
-      // Update password
-      await prisma.user.update({
-        where: { id: userId },
-        data: { password: hashedNewPassword }
-      });
-
-      return { success: true, message: 'Password changed successfully' };
-
-    } catch (error) {
-      console.error('Change password error:', error);
-      throw error;
+    const isPasswordValid = await this.comparePassword(password, user.password);
+    if (!isPasswordValid) {
+      throw new Error('Invalid credentials');
     }
-  }
 
+    const updatedUser = await prisma.user.update({
+      where: { id: user.id },
+      data: { lastLogin: new Date() }
+    });
 
+    const token = this.generateToken(updatedUser.id);
 
-  // Send forgot password OTP
-  async sendForgotPasswordOTP(email) {
-    try {
-      if (!email) {
-        throw new Error('Email is required');
-      }
-
-      if (!this.validateEmail(email)) {
-        throw new Error('Please provide a valid email address');
-      }
-
-      // Check if user exists
-      const user = await prisma.user.findUnique({
-        where: { email: email.toLowerCase() }
-      });
-
-      if (!user) {
-        throw new Error('No account found with this email address');
-      }
-
-      if (!user.password) {
-        throw new Error('This account uses Google OAuth. Please login with Google or set up a password first.');
-      }
-
-      // OTP sending is now handled by frontend EmailJS service
-      console.log('✅ Password reset requested for user:', email);
-
-      return { success: true, message: 'OTP sent to your email address' };
-
-    } catch (error) {
-      console.error('Send forgot password OTP error:', error);
-      throw error;
-    }
-  }
-
-  // Reset password with OTP
-  async resetPasswordWithOTP(resetData) {
-    const { email, otp, newPassword, confirmPassword } = resetData;
-
-    try {
-      // Validation
-      if (!email || !otp || !newPassword || !confirmPassword) {
-        throw new Error('All fields are required');
-      }
-
-      if (!this.validateEmail(email)) {
-        throw new Error('Please provide a valid email address');
-      }
-
-      if (newPassword !== confirmPassword) {
-        throw new Error('Passwords do not match');
-      }
-
-      const passwordValidation = this.validatePassword(newPassword);
-      if (!passwordValidation.isValid) {
-        const errors = [];
-        if (passwordValidation.errors.minLength) errors.push('at least 8 characters');
-        if (passwordValidation.errors.hasUpperCase) errors.push('one uppercase letter');
-        if (passwordValidation.errors.hasLowerCase) errors.push('one lowercase letter');
-        if (passwordValidation.errors.hasNumbers) errors.push('one number');
-
-        throw new Error(`Password must contain ${errors.join(', ')}`);
-      }
-
-      // Verify OTP
-      emailService.verifyOTP(email, otp);
-
-      // Get user
-      const user = await prisma.user.findUnique({
-        where: { email: email.toLowerCase() }
-      });
-
-      if (!user) {
-        throw new Error('User not found');
-      }
-
-      // Hash new password
-      const hashedPassword = await this.hashPassword(newPassword);
-
-      // Update password
-      await prisma.user.update({
-        where: { id: user.id },
-        data: { password: hashedPassword }
-      });
-
-      return { success: true, message: 'Password reset successfully' };
-
-    } catch (error) {
-      console.error('Reset password with OTP error:', error);
-      throw error;
-    }
-  }
-
-  // Create or update OAuth user
-  async createOrUpdateOAuthUser(profile) {
-    try {
-      const { id: googleId, emails, displayName, photos } = profile;
-      const email = emails[0].value;
-      const avatar = photos && photos[0] ? photos[0].value : null;
-
-      // Check if user exists
-      let user = await prisma.user.findFirst({
-        where: {
-          OR: [
-            { googleId },
-            { email: email.toLowerCase() }
-          ]
-        }
-      });
-
-      if (user) {
-        // Update existing user
-        user = await prisma.user.update({
-          where: { id: user.id },
-          data: {
-            googleId,
-            name: displayName,
-            avatar,
-            lastLogin: new Date()
-          }
-        });
-      } else {
-        // Create new user
-        user = await prisma.user.create({
-          data: {
-            googleId,
-            email: email.toLowerCase(),
-            name: displayName,
-            avatar,
-            provider: 'google',
-            isEmailVerified: true,
-            needsPasswordSetup: true, // New OAuth users need to set password
-            lastLogin: new Date()
-          }
-        });
-
-        // Send welcome email
-        await emailService.sendWelcomeEmail(email, displayName);
-      }
-
-      return user;
-
-    } catch (error) {
-      console.error('Create/update OAuth user error:', error);
-      throw error;
-    }
+    return {
+      success: true,
+      user: {
+        id: updatedUser.id,
+        username: updatedUser.username,
+        email: updatedUser.email,
+        name: updatedUser.name,
+        avatar: updatedUser.avatar,
+        provider: updatedUser.provider,
+        isEmailVerified: updatedUser.isEmailVerified,
+        lastLogin: updatedUser.lastLogin,
+        createdAt: updatedUser.createdAt
+      },
+      token
+    };
   }
 
   // Get user by email
   async getUserByEmail(email) {
-    try {
-      return await prisma.user.findUnique({
-        where: { email: email.toLowerCase() }
-      });
-    } catch (error) {
-      console.error('Get user by email error:', error);
-      throw error;
-    }
+    return await prisma.user.findUnique({
+      where: { email: email.toLowerCase() }
+    });
   }
 
-  // Get user by ID
+  // Get user by ID (safe projection without password/OTP fields)
   async getUserById(userId) {
-    try {
-      return await prisma.user.findUnique({
-        where: { id: userId }
-      });
-    } catch (error) {
-      console.error('Get user by ID error:', error);
-      throw error;
-    }
+    return await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        username: true,
+        email: true,
+        name: true,
+        avatar: true,
+        provider: true,
+        isEmailVerified: true,
+        needsPasswordSetup: true,
+        lastLogin: true,
+        createdAt: true
+      }
+    });
   }
 
   // Update user
   async updateUser(userId, updateData) {
-    try {
-      return await prisma.user.update({
-        where: { id: userId },
-        data: updateData
-      });
-    } catch (error) {
-      console.error('Update user error:', error);
-      throw error;
-    }
+    return await prisma.user.update({
+      where: { id: userId },
+      data: updateData
+    });
   }
 
-  // Create user
+  // Create user (does not silently swallow DB errors; sends welcome email once, best effort)
   async createUser(userData) {
-    try {
-      const user = await prisma.user.create({
-        data: {
-          ...userData,
-          email: userData.email.toLowerCase()
-        }
-      });
-
-      // Send welcome email for new users
-      if (userData.provider === 'firebase-google') {
-        await emailService.sendWelcomeEmail(userData.email, userData.name);
+    const user = await prisma.user.create({
+      data: {
+        ...userData,
+        email: userData.email.toLowerCase(),
+        username: userData.username ? userData.username.toLowerCase() : undefined
       }
+    });
 
-      return user;
-    } catch (error) {
-      console.error('Create user error:', error);
-      throw error;
-    }
+    emailService.sendWelcomeEmail(user.email, user.name || user.username).catch((err) => {
+      console.warn('⚠️ Welcome email failed (best effort):', err.message);
+    });
+
+    return user;
   }
 
-  // Update user profile
-  async updateUserProfile(userId, profileData) {
-    try {
-      const { displayName, email, username, avatar } = profileData;
+  // Create or update OAuth user (Passport flow)
+  async createOrUpdateOAuthUser(profile) {
+    const { id: googleId, emails, displayName, photos } = profile;
+    const primaryEmailObj = emails && emails[0];
+    const email = primaryEmailObj?.value?.toLowerCase();
+    const emailVerified = Boolean(primaryEmailObj?.verified ?? true);
+    const avatar = photos && photos[0] ? photos[0].value : null;
 
-      // Validate email if changed
-      if (email && !this.validateEmail(email)) {
-        throw new Error('Please provide a valid email address');
-      }
+    if (!email) {
+      throw new Error('Google profile did not include an email address');
+    }
 
-      // Check if email is already taken by another user
-      if (email) {
-        const existingUser = await prisma.user.findFirst({
-          where: {
-            email: email.toLowerCase(),
-            NOT: { id: userId }
+    let user = await prisma.user.findUnique({ where: { googleId } });
+
+    if (!user) {
+      const existingByEmail = await prisma.user.findUnique({ where: { email } });
+      if (existingByEmail) {
+        if (!emailVerified) {
+          throw new Error('Cannot link unverified email to an existing account');
+        }
+        user = await prisma.user.update({
+          where: { id: existingByEmail.id },
+          data: {
+            googleId,
+            name: displayName || existingByEmail.name,
+            avatar: avatar || existingByEmail.avatar,
+            isEmailVerified: true,
+            lastLogin: new Date()
           }
         });
-
-        if (existingUser) {
-          throw new Error('Email is already taken by another user');
-        }
-      }
-
-      // Check if username is already taken by another user
-      if (username) {
-        const existingUser = await prisma.user.findFirst({
-          where: {
-            username: username.toLowerCase(),
-            NOT: { id: userId }
-          }
-        });
-
-        if (existingUser) {
-          throw new Error('Username is already taken');
-        }
-      }
-
-      const updatedUser = await prisma.user.update({
-        where: { id: userId },
-        data: {
+      } else {
+        user = await this.createUser({
+          googleId,
+          email,
           name: displayName,
-          email: email ? email.toLowerCase() : undefined,
-          username: username ? username.toLowerCase() : undefined,
-          avatar: avatar
+          avatar,
+          provider: 'google',
+          isEmailVerified: emailVerified,
+          needsPasswordSetup: false,
+          lastLogin: new Date()
+        });
+      }
+    } else {
+      user = await prisma.user.update({
+        where: { id: user.id },
+        data: {
+          name: displayName || user.name,
+          avatar: avatar || user.avatar,
+          lastLogin: new Date()
         }
       });
-
-      return {
-        success: true,
-        message: 'Profile updated successfully',
-        user: {
-          id: updatedUser.id,
-          name: updatedUser.name,
-          email: updatedUser.email,
-          username: updatedUser.username,
-          avatar: updatedUser.avatar
-        }
-      };
-
-    } catch (error) {
-      console.error('Update user profile error:', error);
-      throw error;
     }
+
+    return user;
   }
 
-  // Delete user account
-  async deleteUserAccount(userId) {
-    try {
-      // Delete user's videos first (cascade delete)
-      await prisma.video.deleteMany({
-        where: { userId }
-      });
+  // Change password (works for local accounts and OAuth accounts that have set a password)
+  async changePassword(userId, passwords) {
+    const { currentPassword, newPassword, confirmNewPassword } = passwords;
 
-      // Delete user's stories
-      await prisma.story.deleteMany({
-        where: { userId }
-      });
-
-      // Delete the user
-      await prisma.user.delete({
-        where: { id: userId }
-      });
-
-      return { success: true, message: 'Account deleted successfully' };
-
-    } catch (error) {
-      console.error('Delete user account error:', error);
-      throw error;
+    if (!currentPassword || !newPassword || !confirmNewPassword) {
+      throw new Error('All password fields are required');
     }
+
+    if (newPassword !== confirmNewPassword) {
+      throw new Error('New passwords do not match');
+    }
+
+    const passwordValidation = this.validatePassword(newPassword);
+    if (!passwordValidation.isValid) {
+      throw new Error(this.formatPasswordError(passwordValidation));
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id: userId }
+    });
+
+    if (!user || !user.password) {
+      throw new Error('No local password is set for this account');
+    }
+
+    const isCurrentPasswordValid = await this.comparePassword(currentPassword, user.password);
+    if (!isCurrentPasswordValid) {
+      throw new Error('Current password is incorrect');
+    }
+
+    const hashedNewPassword = await this.hashPassword(newPassword);
+
+    await prisma.user.update({
+      where: { id: userId },
+      data: { password: hashedNewPassword }
+    });
+
+    return { success: true, message: 'Password changed successfully' };
   }
 
   // Setup password for OAuth users
   async setupPassword(userId, password) {
-    try {
-      if (!password || password.length < 6) {
-        throw new Error('Password must be at least 6 characters long');
+    const passwordValidation = this.validatePassword(password);
+    if (!passwordValidation.isValid) {
+      throw new Error(this.formatPasswordError(passwordValidation));
+    }
+
+    const hashedPassword = await this.hashPassword(password);
+
+    const updatedUser = await prisma.user.update({
+      where: { id: userId },
+      data: {
+        password: hashedPassword,
+        needsPasswordSetup: false
       }
+    });
 
-      const hashedPassword = await bcrypt.hash(password, 12);
+    return {
+      success: true,
+      message: 'Password setup successfully',
+      user: {
+        id: updatedUser.id,
+        name: updatedUser.name,
+        email: updatedUser.email,
+        needsPasswordSetup: false
+      }
+    };
+  }
 
-      const updatedUser = await prisma.user.update({
-        where: { id: userId },
-        data: {
-          password: hashedPassword,
-          needsPasswordSetup: false
-        }
-      });
+  // Send password reset OTP (for Prisma password accounts)
+  async sendPasswordResetOTP(email) {
+    if (!this.validateEmail(email)) {
+      throw new Error('Please provide a valid email address');
+    }
 
+    const normalizedEmail = email.toLowerCase();
+    const user = await this.getUserByEmail(normalizedEmail);
+
+    // Avoid leaking whether an account exists for unknown emails
+    if (!user) {
       return {
         success: true,
-        message: 'Password setup successfully',
-        user: {
-          id: updatedUser.id,
-          name: updatedUser.name,
-          email: updatedUser.email,
-          needsPasswordSetup: false
-        }
+        message: 'If an account exists with this email, a password reset code has been sent.'
       };
+    }
 
-    } catch (error) {
-      console.error('Setup password error:', error);
-      throw error;
+    // Firebase-authenticated password users must reset through Firebase Auth
+    if (user.provider === 'firebase-email' || user.provider === 'firebase-google') {
+      return {
+        success: true,
+        provider: 'firebase',
+        message: 'This account uses Firebase authentication. Please use Firebase password reset.'
+      };
+    }
+
+    const otp = this.generateOTP();
+    const otpHash = this.hashOTP(otp);
+    const otpExpiry = new Date(Date.now() + OTP_TTL_MS);
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        resetOTP: otpHash,
+        resetOTPExpiry: otpExpiry
+      }
+    });
+
+    otpAttemptTracker.set(normalizedEmail, { count: 0, expiresAt: otpExpiry.getTime() });
+
+    await emailService.sendPasswordResetOTP(normalizedEmail, user.name || user.username, otp);
+
+    return {
+      success: true,
+      provider: 'local',
+      message: 'If an account exists with this email, a password reset code has been sent.'
+    };
+  }
+
+  assertOTPAttemptsRemaining(normalizedEmail) {
+    const entry = otpAttemptTracker.get(normalizedEmail);
+    if (entry && Date.now() < entry.expiresAt && entry.count >= MAX_OTP_ATTEMPTS) {
+      throw new Error('Too many invalid attempts. Please request a new OTP.');
     }
   }
 
-  // Send password reset OTP
-  async sendPasswordResetOTP(email) {
-    try {
-      if (!this.validateEmail(email)) {
-        throw new Error('Please provide a valid email address');
-      }
-
-      const user = await this.getUserByEmail(email);
-      if (!user) {
-        throw new Error('No account found with this email address');
-      }
-
-      // Generate OTP
-      const otp = this.generateOTP();
-      const otpExpiry = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
-
-      // Store OTP in database
-      await prisma.user.update({
-        where: { email: email.toLowerCase() },
-        data: {
-          resetOTP: otp,
-          resetOTPExpiry: otpExpiry
-        }
-      });
-
-      // Send OTP email
-      const emailService = require('./emailService');
-      await emailService.sendPasswordResetOTP(email, user.name, otp);
-
-      return {
-        success: true,
-        message: 'Password reset OTP sent to your email'
-      };
-
-    } catch (error) {
-      console.error('Send password reset OTP error:', error);
-      throw error;
+  recordFailedOTPAttempt(normalizedEmail) {
+    const existing = otpAttemptTracker.get(normalizedEmail);
+    if (!existing || Date.now() >= existing.expiresAt) {
+      otpAttemptTracker.set(normalizedEmail, { count: 1, expiresAt: Date.now() + OTP_TTL_MS });
+    } else {
+      existing.count += 1;
     }
   }
 
   // Verify reset OTP without resetting password
   async verifyResetOTP(email, otp) {
-    try {
-      if (!email || !otp) {
-        throw new Error('Email and OTP are required');
-      }
-
-      if (!this.validateEmail(email)) {
-        throw new Error('Please provide a valid email address');
-      }
-
-      // Find user
-      const user = await prisma.user.findUnique({
-        where: { email: email.toLowerCase() }
-      });
-
-      if (!user) {
-        throw new Error('User not found');
-      }
-
-      // Check if OTP exists
-      if (!user.resetOTP) {
-        throw new Error('No OTP found. Please request a new password reset');
-      }
-
-      // Check if OTP matches
-      if (user.resetOTP !== otp.toString()) {
-        throw new Error('Invalid OTP');
-      }
-
-      // Check OTP expiry
-      if (!user.resetOTPExpiry || new Date() > user.resetOTPExpiry) {
-        throw new Error('OTP has expired. Please request a new one');
-      }
-
-      return {
-        success: true,
-        message: 'OTP verified successfully'
-      };
-
-    } catch (error) {
-      console.error('Verify reset OTP error:', error);
-      throw error;
+    if (!email || !otp) {
+      throw new Error('Email and OTP are required');
     }
-  }
 
-  // Reset password with OTP
-  async resetPasswordWithOTP(data) {
-    try {
-      const { email, otp, newPassword } = data;
+    if (!this.validateEmail(email)) {
+      throw new Error('Please provide a valid email address');
+    }
 
-      if (!this.validateEmail(email)) {
-        throw new Error('Please provide a valid email address');
-      }
+    const normalizedEmail = email.toLowerCase();
+    this.assertOTPAttemptsRemaining(normalizedEmail);
 
-      if (!otp || otp.length !== 6) {
-        throw new Error('Please provide a valid 6-digit OTP');
-      }
+    const user = await prisma.user.findUnique({
+      where: { email: normalizedEmail }
+    });
 
-      if (!newPassword || newPassword.length < 6) {
-        throw new Error('Password must be at least 6 characters long');
-      }
+    if (!user || !user.resetOTP) {
+      this.recordFailedOTPAttempt(normalizedEmail);
+      throw new Error('Invalid or expired OTP');
+    }
 
-      const user = await this.getUserByEmail(email);
-      if (!user) {
-        throw new Error('No account found with this email address');
-      }
-
-      // Check OTP
-      if (!user.resetOTP || user.resetOTP !== otp) {
-        throw new Error('Invalid OTP code');
-      }
-
-      // Check OTP expiry
-      if (!user.resetOTPExpiry || new Date() > user.resetOTPExpiry) {
-        throw new Error('OTP has expired. Please request a new one');
-      }
-
-      // Hash new password
-      const hashedPassword = await bcrypt.hash(newPassword, 12);
-
-      // Update password and clear OTP
+    if (!user.resetOTPExpiry || new Date() > user.resetOTPExpiry) {
       await prisma.user.update({
-        where: { email: email.toLowerCase() },
-        data: {
-          password: hashedPassword,
-          resetOTP: null,
-          resetOTPExpiry: null,
-          needsPasswordSetup: false
-        }
+        where: { id: user.id },
+        data: { resetOTP: null, resetOTPExpiry: null }
       });
-
-      return {
-        success: true,
-        message: 'Password reset successfully'
-      };
-
-    } catch (error) {
-      console.error('Reset password with OTP error:', error);
-      throw error;
+      throw new Error('OTP has expired. Please request a new one');
     }
+
+    if (!this.verifyHashedOTP(otp, user.resetOTP)) {
+      this.recordFailedOTPAttempt(normalizedEmail);
+      throw new Error('Invalid or expired OTP');
+    }
+
+    return {
+      success: true,
+      message: 'OTP verified successfully'
+    };
   }
 
-  // Delete user account and all associated data
-  async deleteUserAccount(userId) {
-    try {
-      // Check if user exists
-      const user = await prisma.user.findUnique({
-        where: { id: userId },
-        include: {
-          videos: true,
-          stories: true
+  // Reset password with single-use hashed OTP
+  async resetPasswordWithOTP(data) {
+    const { email, otp, newPassword, confirmPassword } = data;
+
+    if (!email || !otp || !newPassword) {
+      throw new Error('Email, OTP, and new password are required');
+    }
+
+    if (confirmPassword !== undefined && newPassword !== confirmPassword) {
+      throw new Error('Passwords do not match');
+    }
+
+    if (!/^\d{6}$/.test(String(otp))) {
+      throw new Error('Please provide a valid 6-digit OTP');
+    }
+
+    const passwordValidation = this.validatePassword(newPassword);
+    if (!passwordValidation.isValid) {
+      throw new Error(this.formatPasswordError(passwordValidation));
+    }
+
+    // Re-verify OTP and enforce expiry & attempt limits
+    await this.verifyResetOTP(email, otp);
+
+    const normalizedEmail = email.toLowerCase();
+    const hashedPassword = await this.hashPassword(newPassword);
+
+    await prisma.user.update({
+      where: { email: normalizedEmail },
+      data: {
+        password: hashedPassword,
+        resetOTP: null,
+        resetOTPExpiry: null,
+        needsPasswordSetup: false
+      }
+    });
+
+    otpAttemptTracker.delete(normalizedEmail);
+
+    return {
+      success: true,
+      message: 'Password reset successfully'
+    };
+  }
+
+  // Update user profile
+  async updateUserProfile(userId, profileData) {
+    const { displayName, email, username, avatar } = profileData;
+
+    if (email && !this.validateEmail(email)) {
+      throw new Error('Please provide a valid email address');
+    }
+
+    if (email) {
+      const existingUser = await prisma.user.findFirst({
+        where: {
+          email: email.toLowerCase(),
+          NOT: { id: userId }
         }
       });
 
-      if (!user) {
-        throw new Error('User not found');
+      if (existingUser) {
+        throw new Error('Email is already taken by another user');
       }
+    }
 
-      // Delete all user data (Prisma will handle cascading deletes due to onDelete: Cascade)
-      await prisma.user.delete({
-        where: { id: userId }
+    if (username) {
+      const existingUser = await prisma.user.findFirst({
+        where: {
+          username: username.toLowerCase(),
+          NOT: { id: userId }
+        }
       });
 
-      console.log(`🗑️ User account deleted: ${userId}`);
-      console.log(`📊 Deleted ${user.videos.length} videos and ${user.stories.length} stories`);
-
-      return {
-        success: true,
-        message: 'Account deleted successfully'
-      };
-
-    } catch (error) {
-      console.error('Delete user account error:', error);
-      throw error;
+      if (existingUser) {
+        throw new Error('Username is already taken');
+      }
     }
+
+    const updatedUser = await prisma.user.update({
+      where: { id: userId },
+      data: {
+        name: displayName,
+        email: email ? email.toLowerCase() : undefined,
+        username: username ? username.toLowerCase() : undefined,
+        avatar: avatar
+      }
+    });
+
+    return {
+      success: true,
+      message: 'Profile updated successfully',
+      user: {
+        id: updatedUser.id,
+        name: updatedUser.name,
+        email: updatedUser.email,
+        username: updatedUser.username,
+        avatar: updatedUser.avatar,
+        provider: updatedUser.provider,
+        isEmailVerified: updatedUser.isEmailVerified,
+        needsPasswordSetup: updatedUser.needsPasswordSetup
+      }
+    };
+  }
+
+  // Delete user account and all associated data (single implementation)
+  async deleteUserAccount(userId) {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      include: {
+        videos: { select: { id: true } },
+        stories: { select: { id: true } }
+      }
+    });
+
+    if (!user) {
+      throw new Error('User not found');
+    }
+
+    await prisma.user.delete({
+      where: { id: userId }
+    });
+
+    console.log(`🗑️ User account deleted: ${userId} (${user.videos.length} videos, ${user.stories.length} stories)`);
+
+    return {
+      success: true,
+      message: 'Account deleted successfully'
+    };
   }
 }
 

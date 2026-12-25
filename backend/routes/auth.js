@@ -1,53 +1,49 @@
 const express = require('express');
 const passport = require('passport');
-const jwt = require('jsonwebtoken');
 const { generateToken, authenticateToken } = require('../auth');
+const prisma = require('../services/prisma');
 const authService = require('../services/authService');
 const firebaseAdmin = require('../services/firebaseAdmin');
 const emailService = require('../services/emailService');
 
 const router = express.Router();
 
-// Google OAuth login
-router.get('/google', (req, res, next) => {
-  console.log('🔐 Starting Google OAuth flow...');
-  console.log('Request URL:', req.url);
-  console.log('Request headers:', req.headers);
-  next();
-}, passport.authenticate('google', {
-    scope: ['profile', 'email']
-  })
-);
+const getFrontendUrl = () => {
+  return (process.env.FRONTEND_URL || 'http://localhost:5173').split(',')[0].trim().replace(/\/+$/, '');
+};
 
-// Google OAuth callback
+// Map Firebase sign_in_provider to app provider name
+const mapFirebaseProvider = (signInProvider) => {
+  if (signInProvider === 'google.com') return 'firebase-google';
+  if (signInProvider === 'password') return 'firebase-email';
+  return signInProvider ? `firebase-${signInProvider.replace(/[^a-z0-9]/gi, '')}` : 'firebase';
+};
+
+// Legacy Passport Google OAuth login
+router.get('/google', passport.authenticate('google', {
+  scope: ['profile', 'email']
+}));
+
+// Legacy Passport Google OAuth callback
 router.get('/google/callback', (req, res, next) => {
-  console.log('🔄 OAuth callback received');
-  console.log('Callback URL:', req.url);
-  console.log('Query params:', req.query);
-  next();
-}, passport.authenticate('google', {
-    failureRedirect: `${process.env.FRONTEND_URL}/login?error=auth_failed`,
+  const frontendUrl = getFrontendUrl();
+  passport.authenticate('google', {
+    failureRedirect: `${frontendUrl}/login?error=auth_failed`,
     session: false
-  }),
-  (req, res) => {
-    try {
-      // Generate JWT token
-      const token = generateToken(req.user);
-
-      // Redirect to frontend with token and password setup flag
-      const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
-      const needsPasswordSetup = req.user.needsPasswordSetup ? '&needsPasswordSetup=true' : '';
-      res.redirect(`${frontendUrl}/auth/callback?token=${token}${needsPasswordSetup}`);
-    } catch (error) {
-      console.error('Error in auth callback:', error);
-      res.redirect(`${process.env.FRONTEND_URL}/login?error=token_generation_failed`);
-    }
+  })(req, res, next);
+}, (req, res) => {
+  const frontendUrl = getFrontendUrl();
+  try {
+    const token = generateToken(req.user, '1h');
+    const needsPasswordSetup = req.user.needsPasswordSetup ? '&needsPasswordSetup=true' : '';
+    res.redirect(`${frontendUrl}/auth/callback?token=${encodeURIComponent(token)}${needsPasswordSetup}`);
+  } catch (error) {
+    console.error('Error in auth callback:', error.message);
+    res.redirect(`${frontendUrl}/login?error=token_generation_failed`);
   }
-);
+});
 
-// Firebase Authentication Routes
-
-// Firebase Google OAuth
+// Firebase Authentication (handles both Google and Email/Password sign-in tokens)
 router.post('/firebase/google', async (req, res) => {
   try {
     const { idToken } = req.body;
@@ -59,80 +55,82 @@ router.post('/firebase/google', async (req, res) => {
       });
     }
 
-    console.log('🔐 Firebase Google OAuth attempt');
-
-    // Verify Firebase ID token
     const firebaseUser = await firebaseAdmin.verifyIdToken(idToken);
 
-    // Check if user exists in our database
-    let user = await authService.getUserByEmail(firebaseUser.email);
+    if (!firebaseUser.email) {
+      return res.status(400).json({
+        success: false,
+        error: 'Authenticated Firebase account must have an email address'
+      });
+    }
+
+    const normalizedEmail = firebaseUser.email.toLowerCase();
+    const incomingProvider = mapFirebaseProvider(firebaseUser.provider);
+    const isGoogleSignIn = incomingProvider === 'firebase-google';
+
+    let user = await authService.getUserByEmail(normalizedEmail);
+    let isNewUser = false;
 
     if (user) {
-      // Update existing user with Firebase info, always update avatar from Google
-      user = await authService.updateUser(user.id, {
+      // Prevent unsafe email-only linking across different providers when email is unverified
+      const isDifferentProvider = user.provider !== incomingProvider;
+      if (isDifferentProvider && !firebaseUser.emailVerified) {
+        return res.status(403).json({
+          success: false,
+          error: 'Please verify your email address before linking this sign-in method to your existing account.',
+          code: 'EMAIL_NOT_VERIFIED'
+        });
+      }
+
+      // Preserve existing user ID and avoid clobbering existing provider/password flags
+      const updateData = {
         name: firebaseUser.name || user.name,
-        avatar: firebaseUser.picture, // Always update with latest Google profile picture
+        avatar: firebaseUser.picture || user.avatar,
+        lastLogin: new Date()
+      };
+      if (firebaseUser.emailVerified && !user.isEmailVerified) {
+        updateData.isEmailVerified = true;
+      }
+
+      user = await authService.updateUser(user.id, updateData);
+    } else {
+      isNewUser = true;
+      user = await authService.createUser({
+        email: normalizedEmail,
+        name: firebaseUser.name || normalizedEmail.split('@')[0],
+        avatar: firebaseUser.picture || null,
+        provider: incomingProvider,
+        isEmailVerified: firebaseUser.emailVerified,
+        needsPasswordSetup: isGoogleSignIn ? false : false,
         lastLogin: new Date()
       });
-    } else {
-      // Create new user
-      user = await authService.createUser({
-        email: firebaseUser.email,
-        name: firebaseUser.name,
-        avatar: firebaseUser.picture,
-        provider: 'firebase-google',
-        isEmailVerified: firebaseUser.emailVerified,
-        needsPasswordSetup: true // Firebase users need to set password for email/password login
-      });
     }
 
-    // Generate JWT token for our app
     const token = generateToken(user);
-
-    console.log('✅ Firebase Google OAuth successful for:', user.email);
-
-    // Send welcome email for new users (if user was just created)
-    if (user.createdAt && new Date() - new Date(user.createdAt) < 60000) { // Created within last minute
-      try {
-        await emailService.sendWelcomeEmail(user.email, user.name);
-        console.log('📧 Welcome email sent to new user:', user.email);
-      } catch (emailError) {
-        console.error('⚠️ Failed to send welcome email:', emailError.message);
-        // Don't fail the login if email fails
-      }
-    }
 
     res.json({
       success: true,
+      isNewUser,
       user: {
         id: user.id,
         email: user.email,
         name: user.name,
+        username: user.username,
         avatar: user.avatar,
-        needsPasswordSetup: user.needsPasswordSetup
+        provider: user.provider,
+        isEmailVerified: user.isEmailVerified,
+        needsPasswordSetup: Boolean(user.needsPasswordSetup)
       },
       token,
-      needsPasswordSetup: user.needsPasswordSetup
+      needsPasswordSetup: Boolean(user.needsPasswordSetup)
     });
-
   } catch (error) {
-    console.error('❌ Firebase Google OAuth failed:', error.message);
-
-    // Provide specific error messages for common Firebase issues
-    if (error.message.includes('identity-toolkit-api-has-not-been-used')) {
-      return res.status(503).json({
-        success: false,
-        error: 'Firebase Identity Toolkit API is not enabled. Please enable it in Google Cloud Console.',
-        details: 'Visit https://console.developers.google.com/apis/api/identitytoolkit.googleapis.com/overview?project=footageflow-151b6 to enable the API.',
-        code: 'IDENTITY_TOOLKIT_DISABLED'
-      });
-    }
+    console.error('❌ Firebase authentication failed:', error.message);
 
     if (error.message.includes('Firebase authentication not configured')) {
       return res.status(503).json({
         success: false,
         error: 'Firebase authentication not configured. Please check server configuration.',
-        suggestion: 'Contact administrator to configure Firebase credentials.',
         code: 'FIREBASE_NOT_CONFIGURED'
       });
     }
@@ -140,14 +138,14 @@ router.post('/firebase/google', async (req, res) => {
     if (error.message.includes('Invalid Firebase token')) {
       return res.status(401).json({
         success: false,
-        error: 'Invalid authentication token. Please try signing in again.',
+        error: 'Invalid or expired authentication token. Please try signing in again.',
         code: 'INVALID_TOKEN'
       });
     }
 
     res.status(500).json({
       success: false,
-      error: error.message || 'Authentication failed',
+      error: 'Authentication failed',
       code: 'AUTH_FAILED'
     });
   }
@@ -165,37 +163,54 @@ router.post('/firebase/register', async (req, res) => {
       });
     }
 
-    console.log('🔐 Firebase email/password registration attempt');
-
-    // Verify Firebase ID token
     const firebaseUser = await firebaseAdmin.verifyIdToken(idToken);
 
-    // Check if user already exists
-    let user = await authService.getUserByEmail(firebaseUser.email);
-
-    if (user) {
+    if (!firebaseUser.email) {
       return res.status(400).json({
+        success: false,
+        error: 'Authenticated Firebase account must have an email address'
+      });
+    }
+
+    const normalizedEmail = firebaseUser.email.toLowerCase();
+    const existingByEmail = await authService.getUserByEmail(normalizedEmail);
+    if (existingByEmail) {
+      return res.status(409).json({
         success: false,
         error: 'User already exists with this email'
       });
     }
 
-    // Create new user
-    user = await authService.createUser({
-      email: firebaseUser.email,
-      name: firebaseUser.name || username,
-      username: username,
-      provider: 'firebase-email',
+    const trimmedUsername = typeof username === 'string' ? username.trim().toLowerCase() : '';
+    if (trimmedUsername) {
+      if (trimmedUsername.length < 3) {
+        return res.status(400).json({
+          success: false,
+          error: 'Username must be at least 3 characters long'
+        });
+      }
+      const existingByUsername = await authService.findUserByUsername(trimmedUsername);
+      if (existingByUsername) {
+        return res.status(409).json({
+          success: false,
+          error: 'Username is already taken'
+        });
+      }
+    }
+
+    const user = await authService.createUser({
+      email: normalizedEmail,
+      name: firebaseUser.name || trimmedUsername || normalizedEmail.split('@')[0],
+      username: trimmedUsername || undefined,
+      provider: mapFirebaseProvider(firebaseUser.provider),
       isEmailVerified: firebaseUser.emailVerified,
-      needsPasswordSetup: false // Email/password users don't need password setup
+      needsPasswordSetup: false,
+      lastLogin: new Date()
     });
 
-    // Generate JWT token for our app
     const token = generateToken(user);
 
-    console.log('✅ Firebase email/password registration successful for:', user.email);
-
-    res.json({
+    res.status(201).json({
       success: true,
       user: {
         id: user.id,
@@ -203,22 +218,29 @@ router.post('/firebase/register', async (req, res) => {
         name: user.name,
         username: user.username,
         avatar: user.avatar,
-        needsPasswordSetup: user.needsPasswordSetup
+        provider: user.provider,
+        isEmailVerified: user.isEmailVerified,
+        needsPasswordSetup: false
       },
       token,
-      needsPasswordSetup: user.needsPasswordSetup
+      needsPasswordSetup: false
     });
-
   } catch (error) {
     console.error('❌ Firebase email/password registration failed:', error.message);
-    
-    // Provide specific error messages
-    if (error.message.includes('identity-toolkit-api-has-not-been-used')) {
+
+    if (error.message.includes('Firebase authentication not configured')) {
       return res.status(503).json({
         success: false,
-        error: 'Firebase Identity Toolkit API is not enabled. Please enable it in Google Cloud Console.',
-        details: 'Visit https://console.developers.google.com/apis/api/identitytoolkit.googleapis.com/overview?project=footageflow-151b6 to enable the API.',
-        code: 'IDENTITY_TOOLKIT_DISABLED'
+        error: 'Firebase authentication not configured. Please check server configuration.',
+        code: 'FIREBASE_NOT_CONFIGURED'
+      });
+    }
+
+    if (error.message.includes('Invalid Firebase token')) {
+      return res.status(401).json({
+        success: false,
+        error: 'Invalid or expired authentication token. Please try again.',
+        code: 'INVALID_TOKEN'
       });
     }
 
@@ -231,36 +253,28 @@ router.post('/firebase/register', async (req, res) => {
 
 // Logout
 router.post('/logout', (req, res) => {
-  req.logout((err) => {
-    if (err) {
-      return res.status(500).json({ error: 'Logout failed' });
-    }
-    res.json({ message: 'Logged out successfully' });
-  });
+  if (typeof req.logout === 'function') {
+    req.logout((err) => {
+      if (err) {
+        return res.status(500).json({ error: 'Logout failed' });
+      }
+      return res.json({ message: 'Logged out successfully' });
+    });
+    return;
+  }
+  res.json({ message: 'Logged out successfully' });
 });
 
-
-
-// JWT Authentication Routes
-
-// Register new user
+// Register new local user
 router.post('/register', async (req, res) => {
   try {
-    console.log('📝 User registration attempt:', {
-      username: req.body.username,
-      email: req.body.email
-    });
-
     const result = await authService.register(req.body);
-
-    console.log('✅ User registered successfully:', result.user.id);
     res.status(201).json({
       success: true,
       message: 'Account created successfully',
       user: result.user,
       token: result.token
     });
-
   } catch (error) {
     console.error('❌ Registration failed:', error.message);
     res.status(400).json({
@@ -270,23 +284,16 @@ router.post('/register', async (req, res) => {
   }
 });
 
-// Login user
+// Login local user
 router.post('/login', async (req, res) => {
   try {
-    console.log('🔑 User login attempt:', {
-      emailOrUsername: req.body.emailOrUsername
-    });
-
     const result = await authService.login(req.body);
-
-    console.log('✅ User logged in successfully:', result.user.id);
     res.json({
       success: true,
       message: 'Login successful',
       user: result.user,
       token: result.token
     });
-
   } catch (error) {
     console.error('❌ Login failed:', error.message);
     res.status(401).json({
@@ -296,16 +303,11 @@ router.post('/login', async (req, res) => {
   }
 });
 
-// Change password
+// Change password (fixed req.user.userId bug)
 router.post('/change-password', authenticateToken, async (req, res) => {
   try {
-    console.log('🔒 Password change attempt for user:', req.user.id);
-
-    const result = await authService.changePassword(req.user.id, req.body);
-
-    console.log('✅ Password changed successfully for user:', req.user.id);
+    const result = await authService.changePassword(req.user.userId, req.body);
     res.json(result);
-
   } catch (error) {
     console.error('❌ Password change failed:', error.message);
     res.status(400).json({
@@ -318,13 +320,8 @@ router.post('/change-password', authenticateToken, async (req, res) => {
 // Setup password for OAuth users
 router.post('/setup-password', authenticateToken, async (req, res) => {
   try {
-    console.log('🔐 Password setup attempt for user:', req.user.userId);
-
     const result = await authService.setupPassword(req.user.userId, req.body.password);
-
-    console.log('✅ Password setup successful for user:', req.user.userId);
     res.json(result);
-
   } catch (error) {
     console.error('❌ Password setup failed:', error.message);
     res.status(400).json({
@@ -334,25 +331,18 @@ router.post('/setup-password', authenticateToken, async (req, res) => {
   }
 });
 
-// Forgot password - send OTP
+// Forgot password - send OTP (or advise Firebase reset)
 router.post('/forgot-password', async (req, res) => {
   try {
     const { email } = req.body;
-
     if (!email) {
       return res.status(400).json({
         success: false,
         error: 'Email is required'
       });
     }
-
-    console.log('🔑 Forgot password request for:', email);
-
     const result = await authService.sendPasswordResetOTP(email);
-
-    console.log('✅ Password reset OTP sent to:', email);
     res.json(result);
-
   } catch (error) {
     console.error('❌ Forgot password failed:', error.message);
     res.status(400).json({
@@ -362,18 +352,13 @@ router.post('/forgot-password', async (req, res) => {
   }
 });
 
-// Verify OTP and reset password
-router.post('/reset-password-with-otp', async (req, res) => {
+// Verify OTP without resetting password
+router.post('/verify-reset-otp', async (req, res) => {
   try {
-    console.log('🔑 Password reset with OTP for:', req.body.email);
-
-    const result = await authService.resetPasswordWithOTP(req.body);
-
-    console.log('✅ Password reset successful for:', req.body.email);
+    const result = await authService.verifyResetOTP(req.body.email, req.body.otp);
     res.json(result);
-
   } catch (error) {
-    console.error('❌ Password reset failed:', error.message);
+    console.error('❌ OTP verification failed:', error.message);
     res.status(400).json({
       success: false,
       error: error.message
@@ -381,34 +366,41 @@ router.post('/reset-password-with-otp', async (req, res) => {
   }
 });
 
+// Reset password with OTP (single authoritative path)
+const handleResetPasswordWithOTP = async (req, res) => {
+  try {
+    const result = await authService.resetPasswordWithOTP(req.body);
+    res.json(result);
+  } catch (error) {
+    console.error('❌ Password reset failed:', error.message);
+    res.status(400).json({
+      success: false,
+      error: error.message
+    });
+  }
+};
+
+router.post('/reset-password-with-otp', handleResetPasswordWithOTP);
+router.post('/reset-password', handleResetPasswordWithOTP);
+
 // Check username availability
 router.get('/check-username/:username', async (req, res) => {
   try {
     const { username } = req.params;
-
-    if (username.length < 3) {
+    if (!username || username.length < 3) {
       return res.json({
         available: false,
         message: 'Username must be at least 3 characters long'
       });
     }
 
-    const { PrismaClient } = require('@prisma/client');
-    const prisma = new PrismaClient();
-
-    const existingUser = await prisma.user.findUnique({
-      where: { username: username.toLowerCase() }
-    });
-
-    await prisma.$disconnect();
-
+    const existingUser = await authService.findUserByUsername(username);
     res.json({
       available: !existingUser,
       message: existingUser ? 'Username is already taken' : 'Username is available'
     });
-
   } catch (error) {
-    console.error('Error checking username:', error);
+    console.error('Error checking username:', error.message);
     res.status(500).json({
       available: false,
       message: 'Error checking username availability'
@@ -420,7 +412,6 @@ router.get('/check-username/:username', async (req, res) => {
 router.get('/check-email/:email', async (req, res) => {
   try {
     const { email } = req.params;
-
     if (!authService.validateEmail(email)) {
       return res.json({
         available: false,
@@ -428,22 +419,13 @@ router.get('/check-email/:email', async (req, res) => {
       });
     }
 
-    const { PrismaClient } = require('@prisma/client');
-    const prisma = new PrismaClient();
-
-    const existingUser = await prisma.user.findUnique({
-      where: { email: email.toLowerCase() }
-    });
-
-    await prisma.$disconnect();
-
+    const existingUser = await authService.findUserByEmail(email);
     res.json({
       available: !existingUser,
       message: existingUser ? 'Email is already registered' : 'Email is available'
     });
-
   } catch (error) {
-    console.error('Error checking email:', error);
+    console.error('Error checking email:', error.message);
     res.status(500).json({
       available: false,
       message: 'Error checking email availability'
@@ -451,60 +433,11 @@ router.get('/check-email/:email', async (req, res) => {
   }
 });
 
-
-
-
-
-
-
-// Verify OTP without resetting password
-router.post('/verify-reset-otp', async (req, res) => {
-  try {
-    console.log('🔍 OTP verification attempt for:', req.body.email);
-
-    const result = await authService.verifyResetOTP(req.body.email, req.body.otp);
-
-    console.log('✅ OTP verified successfully for:', req.body.email);
-    res.json(result);
-
-  } catch (error) {
-    console.error('❌ OTP verification failed:', error.message);
-    res.status(400).json({
-      success: false,
-      error: error.message
-    });
-  }
-});
-
-// Reset password with OTP
-router.post('/reset-password', async (req, res) => {
-  try {
-    console.log('🔑 Password reset attempt for:', req.body.email);
-
-    const result = await authService.resetPasswordWithOTP(req.body);
-
-    console.log('✅ Password reset successful for:', req.body.email);
-    res.json(result);
-
-  } catch (error) {
-    console.error('❌ Password reset failed:', error.message);
-    res.status(400).json({
-      success: false,
-      error: error.message
-    });
-  }
-});
-
 // Update profile
 router.put('/update-profile', authenticateToken, async (req, res) => {
   try {
-    console.log('👤 Profile update attempt for user:', req.user.userId);
-
     const result = await authService.updateUserProfile(req.user.userId, req.body);
-
-    console.log('✅ Profile updated successfully for user:', req.user.userId);
     res.json(result);
-
   } catch (error) {
     console.error('❌ Profile update failed:', error.message);
     res.status(400).json({
@@ -514,38 +447,11 @@ router.put('/update-profile', authenticateToken, async (req, res) => {
   }
 });
 
-// Delete account
+// Delete account (single handler)
 router.delete('/delete-account', authenticateToken, async (req, res) => {
   try {
-    console.log('🗑️ Account deletion attempt for user:', req.user.userId);
-
     const result = await authService.deleteUserAccount(req.user.userId);
-
-    console.log('✅ Account deleted successfully for user:', req.user.userId);
     res.json(result);
-
-  } catch (error) {
-    console.error('❌ Account deletion failed:', error.message);
-    res.status(400).json({
-      success: false,
-      error: error.message
-    });
-  }
-});
-
-// Delete account
-router.delete('/delete-account', authenticateToken, async (req, res) => {
-  try {
-    console.log('🗑️ Account deletion attempt for user:', req.user.userId);
-
-    await authService.deleteUserAccount(req.user.userId);
-
-    console.log('✅ Account deleted successfully for user:', req.user.userId);
-    res.json({
-      success: true,
-      message: 'Account deleted successfully'
-    });
-
   } catch (error) {
     console.error('❌ Account deletion failed:', error.message);
     res.status(400).json({
@@ -557,32 +463,16 @@ router.delete('/delete-account', authenticateToken, async (req, res) => {
 
 // Logout from all devices
 router.post('/logout-all', authenticateToken, async (req, res) => {
-  try {
-    console.log('🚪 Logout all devices for user:', req.user.userId);
-
-    // In a real app, you'd invalidate all tokens for this user
-    // For now, we'll just return success
-    res.json({
-      success: true,
-      message: 'Logged out from all devices'
-    });
-
-  } catch (error) {
-    console.error('❌ Logout all failed:', error.message);
-    res.status(400).json({
-      success: false,
-      error: error.message
-    });
-  }
+  res.json({
+    success: true,
+    message: 'Logged out from all devices'
+  });
 });
 
 // Get current user info
 router.get('/me', authenticateToken, async (req, res) => {
   try {
-    console.log('👤 Get current user info for:', req.user.userId);
-
     const user = await authService.getUserById(req.user.userId);
-
     if (!user) {
       return res.status(404).json({
         success: false,
@@ -592,17 +482,8 @@ router.get('/me', authenticateToken, async (req, res) => {
 
     res.json({
       success: true,
-      user: {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        username: user.username,
-        avatar: user.avatar,
-        provider: user.provider,
-        needsPasswordSetup: user.needsPasswordSetup
-      }
+      user
     });
-
   } catch (error) {
     console.error('❌ Get user info failed:', error.message);
     res.status(400).json({
@@ -612,121 +493,19 @@ router.get('/me', authenticateToken, async (req, res) => {
   }
 });
 
-
-
-// Verify OTP
-router.post('/verify-otp', async (req, res) => {
-  try {
-    const { email, otp } = req.body;
-
-    if (!email || !otp) {
-      return res.status(400).json({
-        success: false,
-        error: 'Email and OTP are required'
-      });
-    }
-
-    console.log('🔐 OTP verification for:', email);
-
-    const verification = emailService.verifyOTP(email, otp);
-
-    if (!verification.valid) {
-      return res.status(400).json({
-        success: false,
-        error: verification.message
-      });
-    }
-
-    // Generate a temporary token for password reset
-    const resetToken = generateToken({ email, purpose: 'password_reset' }, '15m');
-
-    console.log('✅ OTP verified for:', email);
-
-    res.json({
-      success: true,
-      message: 'OTP verified successfully',
-      resetToken: resetToken
-    });
-
-  } catch (error) {
-    console.error('❌ OTP verification failed:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to verify OTP'
-    });
-  }
-});
-
-// Reset Password with verified OTP
-router.post('/reset-password', async (req, res) => {
-  try {
-    const { resetToken, newPassword } = req.body;
-
-    if (!resetToken || !newPassword) {
-      return res.status(400).json({
-        success: false,
-        error: 'Reset token and new password are required'
-      });
-    }
-
-    console.log('🔐 Password reset attempt');
-
-    // Verify reset token
-    const decoded = jwt.verify(resetToken, process.env.JWT_SECRET);
-    if (decoded.purpose !== 'password_reset') {
-      return res.status(400).json({
-        success: false,
-        error: 'Invalid reset token'
-      });
-    }
-
-    // Reset password
-    const result = await authService.resetPassword(decoded.email, newPassword);
-
-    if (!result.success) {
-      return res.status(400).json(result);
-    }
-
-    console.log('✅ Password reset successful for:', decoded.email);
-
-    res.json({
-      success: true,
-      message: 'Password reset successfully'
-    });
-
-  } catch (error) {
-    console.error('❌ Password reset failed:', error);
-
-    if (error.name === 'TokenExpiredError') {
-      return res.status(400).json({
-        success: false,
-        error: 'Reset token has expired. Please request a new OTP.'
-      });
-    }
-
-    res.status(500).json({
-      success: false,
-      error: 'Failed to reset password'
-    });
-  }
-});
-
-// Submit Rating
+// Submit Rating / Feedback (persisted in PostgreSQL `feedback` table, 1-10 scale)
 router.post('/submit-rating', authenticateToken, async (req, res) => {
   try {
     const { rating, message } = req.body;
-
-    if (!rating || rating < 1 || rating > 5) {
+    const numericRating = Math.round(Number(rating));
+    if (!Number.isFinite(numericRating) || numericRating < 1 || numericRating > 10) {
       return res.status(400).json({
         success: false,
-        error: 'Rating must be between 1 and 5'
+        error: 'Rating must be between 1 and 10'
       });
     }
 
-    console.log('⭐ Rating submission from:', req.user.email);
-
-    // Get user details
-    const user = await authService.findUserById(req.user.userId);
+    const user = await authService.getUserById(req.user.userId);
     if (!user) {
       return res.status(404).json({
         success: false,
@@ -734,21 +513,53 @@ router.post('/submit-rating', authenticateToken, async (req, res) => {
       });
     }
 
-    // Send rating email to FootageFlow team
-    await emailService.sendRatingEmail(user.email, user.name, rating, message);
+    const safeMessage = typeof message === 'string' ? message.trim().slice(0, 1000) : '';
+    const displayName = user.name || user.username || 'Anonymous';
 
-    console.log('📧 Rating email sent to FootageFlow team');
+    let feedbackRecord = null;
+    try {
+      feedbackRecord = await prisma.feedback.create({
+        data: {
+          userId: user.id,
+          name: displayName,
+          email: user.email,
+          rating: numericRating,
+          message: safeMessage || null,
+        }
+      });
+    } catch (dbError) {
+      console.error('⚠️ Failed to persist feedback in DB:', dbError.message);
+      throw new Error('Could not save feedback right now. Please try again.');
+    }
 
-    res.json({
+    let emailDelivered = false;
+    try {
+      const mailResult = await emailService.sendRatingEmail(
+        user.email,
+        displayName,
+        numericRating,
+        safeMessage
+      );
+      emailDelivered = Boolean(mailResult?.success);
+    } catch (mailError) {
+      console.warn('⚠️ Feedback email delivery failed (saved to DB):', mailError.message);
+    }
+
+    console.log(
+      `⭐ Feedback saved (${feedbackRecord.id}) from ${user.email} (${numericRating}/10, emailDelivered=${emailDelivered})`
+    );
+
+    res.status(201).json({
       success: true,
+      id: feedbackRecord.id,
+      emailDelivered,
       message: 'Thank you for your feedback!'
     });
-
   } catch (error) {
-    console.error('❌ Rating submission failed:', error);
+    console.error('❌ Rating submission failed:', error.message);
     res.status(500).json({
       success: false,
-      error: 'Failed to submit rating'
+      error: error.message || 'Failed to submit feedback'
     });
   }
 });
