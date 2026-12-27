@@ -17,19 +17,16 @@ class EmailService {
     this.feedbackEmail = process.env.FEEDBACK_EMAIL || '';
 
     if (this.sendGridApiKey) {
-      console.log('✅ Email service initialized with SendGrid');
+      console.log('Email service initialized with SendGrid');
     } else if (this.hasEmailJSConfig()) {
-      console.log('✅ Email service initialized with EmailJS');
+      console.log('Email service initialized with EmailJS');
     } else {
-      console.log('ℹ️ Email delivery is not configured. Optional mail features will be skipped.');
+      console.log('ℹ Email delivery is not configured. Optional mail features will be skipped.');
     }
   }
 
   hasEmailJSConfig() {
-    return Boolean(
-      this.emailjsConfig.serviceId &&
-      this.emailjsConfig.publicKey
-    );
+    return Boolean(this.emailjsConfig.serviceId && this.emailjsConfig.publicKey);
   }
 
   isConfigured() {
@@ -87,12 +84,8 @@ class EmailService {
     return { sent: true, provider: 'sendgrid' };
   }
 
-  /**
-   * Send welcome email to new user (best effort)
-   */
   async sendWelcomeEmail(userEmail, userName) {
     if (!this.isConfigured()) {
-      console.log('ℹ️ Skipping welcome email: no mail provider configured');
       return { success: false, skipped: true };
     }
 
@@ -130,9 +123,6 @@ class EmailService {
     return { success: result.sent, skipped: !result.sent, provider: result.provider };
   }
 
-  /**
-   * Send password reset OTP email (requires a real mail provider)
-   */
   async sendPasswordResetOTP(userEmail, userName, otpCode) {
     if (!this.isConfigured()) {
       throw new Error('Email delivery is not configured on the server. Please contact support to reset your password.');
@@ -166,14 +156,6 @@ class EmailService {
     return { success: true, provider: 'emailjs' };
   }
 
-  // Backward-compatible alias
-  async sendOTPEmail(userEmail, userName, otpCode) {
-    return this.sendPasswordResetOTP(userEmail, userName, otpCode);
-  }
-
-  /**
-   * Send rating/feedback email to FootageFlow team (best effort)
-   */
   async sendRatingEmail(userEmail, userName, rating, message) {
     if (!this.isConfigured() || !this.feedbackEmail) {
       return { success: false, skipped: true };
@@ -184,10 +166,11 @@ class EmailService {
     const currentDate = new Date().toISOString();
 
     if (this.sendGridApiKey) {
+      // earlier: formatted as /5 -> now: /10 to match feedback route, DB, and stars
       await this.sendViaSendGrid({
         to: this.feedbackEmail,
-        subject: `FootageFlow Rating: ${rating}/5`,
-        text: `From: ${userName || 'Anonymous'} (${userEmail})\nRating: ${ratingStars} (${rating}/5)\nMessage: ${message || 'No additional message provided'}\nDate: ${currentDate}`,
+        subject: `FootageFlow Rating: ${safeRating}/10`,
+        text: `From: ${userName || 'Anonymous'} (${userEmail})\nRating: ${ratingStars} (${safeRating}/10)\nMessage: ${message || 'No additional message provided'}\nDate: ${currentDate}`,
       });
       return { success: true, provider: 'sendgrid' };
     }
@@ -197,12 +180,12 @@ class EmailService {
       email: this.feedbackEmail,
       user_email: userEmail,
       user_name: userName || 'Anonymous',
-      rating,
+      rating: safeRating,
       rating_stars: ratingStars,
-      subject: `FootageFlow Feedback: ${rating}/10`,
+      subject: `FootageFlow Feedback: ${safeRating}/10`,
       message: [
         `From: ${userName || 'Anonymous'} (${userEmail})`,
-        `Rating: ${rating}/10`,
+        `Rating: ${safeRating}/10`,
         '',
         message || 'No additional message provided.',
         '',

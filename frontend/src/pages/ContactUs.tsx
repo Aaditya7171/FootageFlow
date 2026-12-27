@@ -49,7 +49,7 @@ const ContactUs: React.FC = () => {
     setSubmitMessage(null);
 
     try {
-      const response = await axios.post(`${API_BASE_URL}/api/auth/submit-rating`, {
+      const response = await axios.post(`${API_BASE_URL}/api/feedback`, {
         rating,
         message: message.trim().slice(0, 1000),
       });
