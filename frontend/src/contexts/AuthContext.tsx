@@ -57,10 +57,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       (response) => response,
       (error) => {
         const requestUrl = String(error.config?.url || '');
-        const isAuthEndpoint =
-          requestUrl.includes('/api/auth/login') ||
-          requestUrl.includes('/api/auth/register') ||
-          requestUrl.includes('/api/auth/firebase/');
+        const isAuthEndpoint = requestUrl.includes('/api/auth/firebase/');
 
         if (!isAuthEndpoint && (error.response?.status === 401 || error.response?.status === 403)) {
           localStorage.removeItem('token');

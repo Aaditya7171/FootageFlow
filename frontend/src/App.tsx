@@ -7,7 +7,6 @@ import Login from './pages/Login';
 import Homepage from './pages/Homepage';
 import Profile from './pages/Profile';
 import ContactUs from './pages/ContactUs';
-import AuthCallback from './pages/AuthCallback';
 import VideoDetail from './pages/VideoDetail';
 import VideoTranscript from './pages/VideoTranscript';
 import Settings from './pages/Settings';
@@ -70,7 +69,6 @@ function App() {
                   </PublicRoute>
                 }
               />
-              <Route path="/auth/callback" element={<AuthCallback />} />
               <Route
                 path="/password-setup"
                 element={

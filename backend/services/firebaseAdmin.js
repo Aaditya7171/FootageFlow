@@ -16,7 +16,6 @@ const hasValidServiceAccount = () => {
   );
 };
 
-// Initialize Firebase Admin SDK only when full credentials are provided
 if (!admin.apps.length && hasValidServiceAccount()) {
   try {
     admin.initializeApp({
@@ -28,15 +27,15 @@ if (!admin.apps.length && hasValidServiceAccount()) {
       projectId: process.env.FIREBASE_PROJECT_ID,
     });
     isConfigured = true;
-    console.log('🔥 Firebase Admin initialized with service account');
+    console.log('Firebase Admin initialized with service account');
   } catch (error) {
-    console.error('❌ Firebase Admin initialization failed:', error.message);
+    console.error('Firebase Admin initialization failed:', error.message);
     isConfigured = false;
   }
 } else if (admin.apps.length) {
   isConfigured = hasValidServiceAccount();
 } else {
-  console.warn('⚠️ Firebase Admin credentials incomplete. Set FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, and FIREBASE_PRIVATE_KEY.');
+  console.warn('Firebase Admin credentials incomplete. Set FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, and FIREBASE_PRIVATE_KEY.');
 }
 
 class FirebaseAdminService {
@@ -51,7 +50,6 @@ class FirebaseAdminService {
     return admin.auth();
   }
 
-  // Verify Firebase ID token
   async verifyIdToken(idToken) {
     try {
       const auth = this.getAuth();
@@ -70,7 +68,7 @@ class FirebaseAdminService {
         throw error;
       }
 
-      console.error('❌ Error verifying Firebase ID token:', error.code || error.message);
+      console.error('Error verifying Firebase ID token:', error.code || error.message);
 
       if (error.code === 'auth/project-not-found') {
         throw new Error('Firebase project not found. Please check project configuration.');
@@ -89,34 +87,6 @@ class FirebaseAdminService {
       }
 
       throw new Error('Invalid Firebase token. Please try signing in again.');
-    }
-  }
-
-  // Get user by UID
-  async getUserByUid(uid) {
-    try {
-      const userRecord = await this.getAuth().getUser(uid);
-      return {
-        uid: userRecord.uid,
-        email: userRecord.email,
-        name: userRecord.displayName,
-        picture: userRecord.photoURL,
-        emailVerified: userRecord.emailVerified,
-        provider: userRecord.providerData[0]?.providerId || 'firebase'
-      };
-    } catch (error) {
-      console.error('Error getting user by UID:', error.message);
-      throw new Error('User not found');
-    }
-  }
-
-  // Create custom token (if needed)
-  async createCustomToken(uid, additionalClaims = {}) {
-    try {
-      return await this.getAuth().createCustomToken(uid, additionalClaims);
-    } catch (error) {
-      console.error('Error creating custom token:', error.message);
-      throw new Error('Failed to create custom token');
     }
   }
 }
