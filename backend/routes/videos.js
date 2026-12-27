@@ -1,9 +1,19 @@
 const express = require('express');
+const { v2: cloudinary } = require('cloudinary');
 const prisma = require('../services/prisma');
 const { authenticateToken } = require('../auth');
 const { extractTranscriptText, findTranscriptMatches } = require('../services/mediaUtils');
 
 const router = express.Router();
+
+const MAX_TITLE_LENGTH = 150;
+const MAX_DESCRIPTION_LENGTH = 2000;
+
+cloudinary.config({
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET,
+});
 
 const VIDEO_INCLUDE = {
   tags: {
@@ -29,7 +39,6 @@ const VIDEO_INCLUDE = {
   },
 };
 
-// Get all videos for authenticated user
 router.get('/', authenticateToken, async (req, res) => {
   try {
     const videos = await prisma.video.findMany({
@@ -52,7 +61,6 @@ router.get('/', authenticateToken, async (req, res) => {
   }
 });
 
-// Search videos (must come before /:id route)
 router.get('/search', authenticateToken, async (req, res) => {
   try {
     const rawQuery = typeof req.query.query === 'string' ? req.query.query.trim() : '';
@@ -63,7 +71,6 @@ router.get('/search', authenticateToken, async (req, res) => {
 
     const qLower = rawQuery.toLowerCase();
 
-    // Load owner-scoped videos with tags and multilingual transcripts from PostgreSQL
     const videos = await prisma.video.findMany({
       where: { userId: req.user.userId },
       include: VIDEO_INCLUDE,
@@ -118,7 +125,6 @@ router.get('/search', authenticateToken, async (req, res) => {
   }
 });
 
-// Get single video by ID (owner-scoped)
 router.get('/:id', authenticateToken, async (req, res) => {
   try {
     const video = await prisma.video.findFirst({
@@ -150,7 +156,6 @@ router.get('/:id', authenticateToken, async (req, res) => {
   }
 });
 
-// Update video metadata (owner-scoped)
 router.put('/:id', authenticateToken, async (req, res) => {
   try {
     const { title, description } = req.body;
@@ -166,12 +171,21 @@ router.put('/:id', authenticateToken, async (req, res) => {
       return res.status(404).json({ error: 'Video not found' });
     }
 
+    const updateData = {};
+    if (typeof title === 'string' && title.trim()) {
+      updateData.title = title.trim().slice(0, MAX_TITLE_LENGTH);
+    }
+    if (typeof description === 'string') {
+      updateData.description = description.trim().slice(0, MAX_DESCRIPTION_LENGTH);
+    }
+
+    if (Object.keys(updateData).length === 0) {
+      return res.status(400).json({ error: 'Provide a valid title or description to update' });
+    }
+
     const updatedVideo = await prisma.video.update({
       where: { id: existing.id },
-      data: {
-        ...(typeof title === 'string' && title.trim() && { title: title.trim() }),
-        ...(typeof description === 'string' && { description }),
-      },
+      data: updateData,
       include: VIDEO_INCLUDE,
     });
 
@@ -182,7 +196,6 @@ router.put('/:id', authenticateToken, async (req, res) => {
   }
 });
 
-// Delete video record (owner-scoped; does not delete external Cloudinary asset)
 router.delete('/:id', authenticateToken, async (req, res) => {
   try {
     const video = await prisma.video.findFirst({
@@ -199,6 +212,14 @@ router.delete('/:id', authenticateToken, async (req, res) => {
     await prisma.video.delete({
       where: { id: video.id },
     });
+
+    if (video.cloudinaryId) {
+      await cloudinary.uploader
+        .destroy(video.cloudinaryId, { resource_type: 'video' })
+        .catch((cleanupErr) => {
+          console.warn(`Failed to delete Cloudinary video ${video.cloudinaryId}:`, cleanupErr.message);
+        });
+    }
 
     res.json({ message: 'Video deleted successfully' });
   } catch (error) {

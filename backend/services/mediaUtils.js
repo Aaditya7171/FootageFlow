@@ -23,7 +23,7 @@ const removeFileQuietly = (filePath) => {
       fs.unlinkSync(filePath);
     }
   } catch (err) {
-    console.warn(`⚠️ Failed to remove temp file ${filePath}:`, err.message);
+    console.warn(`Failed to remove temp file ${filePath}:`, err.message);
   }
 };
 
@@ -34,7 +34,7 @@ const removeDirQuietly = (dirPath) => {
       fs.rmSync(dirPath, { recursive: true, force: true });
     }
   } catch (err) {
-    console.warn(`⚠️ Failed to remove temp dir ${dirPath}:`, err.message);
+    console.warn(`Failed to remove temp dir ${dirPath}:`, err.message);
   }
 };
 
@@ -70,8 +70,6 @@ const checkMediaBinaries = async () => {
   };
 };
 
-// Atomically claim a processing stage (transcriptionStatus or visionStatus)
-// Prevents duplicate concurrent jobs for the same video and stage.
 const claimVideoStage = async (videoId, stageField) => {
   if (stageField !== 'transcriptionStatus' && stageField !== 'visionStatus') {
     throw new Error(`Invalid stage field: ${stageField}`);
@@ -90,7 +88,6 @@ const claimVideoStage = async (videoId, stageField) => {
   return result.count > 0;
 };
 
-// Recover stuck 'processing' statuses after server restart / crash
 const recoverStaleJobs = async () => {
   try {
     const [txRecovered, visionRecovered] = await Promise.all([
@@ -106,15 +103,14 @@ const recoverStaleJobs = async () => {
 
     if (txRecovered.count > 0 || visionRecovered.count > 0) {
       console.log(
-        `♻️ Recovered stale processing jobs (transcription: ${txRecovered.count}, vision: ${visionRecovered.count})`
+        `Recovered stale processing jobs (transcription: ${txRecovered.count}, vision: ${visionRecovered.count})`
       );
     }
   } catch (err) {
-    console.warn('⚠️ Could not recover stale jobs on startup:', err.message);
+    console.warn('Could not recover stale jobs on startup:', err.message);
   }
 };
 
-// Extract searchable plain text across all languages from Transcript.transcriptions JSONB
 const extractTranscriptText = (transcriptions) => {
   if (!transcriptions || typeof transcriptions !== 'object') return '';
   const parts = [];
@@ -143,7 +139,6 @@ const extractTranscriptText = (transcriptions) => {
   return parts.join(' ');
 };
 
-// Find matching snippets with optional start/end timestamps from Transcript.transcriptions JSONB
 const findTranscriptMatches = (transcriptions, query) => {
   if (!transcriptions || typeof transcriptions !== 'object' || !query) return [];
   const q = query.toLowerCase();
