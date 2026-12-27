@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const videoProcessingService = require('./videoProcessingService');
 
 class StoryGenerationService {
@@ -10,12 +11,12 @@ class StoryGenerationService {
         const { GoogleGenerativeAI } = require('@google/generative-ai');
         this.genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
         this.model = this.genAI.getGenerativeModel({ model: this.geminiModelName });
-        console.log(`✅ Gemini AI initialized for story generation (model: ${this.geminiModelName})`);
+        console.log(`Gemini AI initialized for story generation (model: ${this.geminiModelName})`);
       } else {
-        console.log('ℹ️ Gemini AI not configured, using fallback story generation');
+        console.log('ℹ Gemini AI not configured, using fallback story generation');
       }
     } catch (error) {
-      console.warn('⚠️ Gemini AI module unavailable, using fallback story generation:', error.message);
+      console.warn('Gemini AI module unavailable, using fallback story generation:', error.message);
     }
   }
 
@@ -46,7 +47,6 @@ class StoryGenerationService {
     return { mode: 'auto', seconds: null };
   }
 
-  // Detect explicit per-clip duration hints like "first 5 seconds of both videos"
   extractIntroDurationHint(prompt) {
     const text = String(prompt || '');
     const match = text.match(/\b(?:first|intro(?:duction)?(?:\s+of)?)\s+(\d+(?:\.\d+)?)\s*(?:s|sec|secs|second|seconds)\b/i);
@@ -64,7 +64,7 @@ class StoryGenerationService {
       }
       return await this.generateFallbackTextStory(prompt, videos, transcripts);
     } catch (error) {
-      console.error('❌ Gemini text story generation failed, using fallback:', error.message);
+      console.error('Gemini text story generation failed, using fallback:', error.message);
       return await this.generateFallbackTextStory(prompt, videos, transcripts);
     }
   }
@@ -85,11 +85,10 @@ class StoryGenerationService {
         planResult = this.buildFallbackVideoPlan(prompt, videos, safeSelectedIds, options);
       }
     } catch (error) {
-      console.warn('⚠️ Gemini planning failed, falling back to deterministic multi-video plan:', error.message);
+      console.warn('Gemini planning failed, falling back to deterministic multi-video plan:', error.message);
       planResult = this.buildFallbackVideoPlan(prompt, videos, safeSelectedIds, options);
     }
 
-    // Always render the validated plan (returns honest success/failure without faking completion)
     return await this.renderExistingPlan(planResult.storyPlan, videos, {
       ...options,
       selectedVideoIds: safeSelectedIds,
@@ -100,9 +99,6 @@ class StoryGenerationService {
     });
   }
 
-  /**
-   * Render an already-saved story plan directly with FFmpeg + Cloudinary (NO Gemini call!)
-   */
   async renderExistingPlan(storyPlan, videos, options = {}) {
     const onStatus = typeof options.onStatus === 'function' ? options.onStatus : () => {};
     const segments = Array.isArray(storyPlan?.segments)
@@ -126,7 +122,7 @@ class StoryGenerationService {
       };
     }
 
-    const storyId = options.storyId || `story_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const storyId = options.storyId || `story_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
     let renderedPath = null;
 
     try {
@@ -174,7 +170,7 @@ class StoryGenerationService {
       if (renderedPath) {
         videoProcessingService.cleanup([renderedPath]);
       }
-      console.error('❌ Video story render/upload failed:', renderError.message);
+      console.error('Video story render/upload failed:', renderError.message);
 
       return {
         success: false,
@@ -261,6 +257,31 @@ class StoryGenerationService {
       .padStart(2, '0')}`;
   }
 
+  // earlier: Promise.race leaked 30s timers -> now: clears timeout in finally
+  async generateContentWithTimeout(fullPrompt, timeoutMs = 30000) {
+    let timer;
+    const timeoutPromise = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`Gemini API timeout after ${timeoutMs / 1000} seconds`)), timeoutMs);
+    });
+    try {
+      const result = await Promise.race([this.model.generateContent(fullPrompt), timeoutPromise]);
+      const response = await result.response;
+      return response.text();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  resolveFallbackDuration(video, introHint) {
+    const maxDur =
+      typeof video?.duration === 'number' && Number.isFinite(video.duration) && video.duration > 0
+        ? video.duration
+        : 0;
+    if (introHint && maxDur > 0) return Math.min(introHint, maxDur);
+    if (introHint) return introHint;
+    return maxDur;
+  }
+
   async generateWithGemini(prompt, videos, transcripts, options = {}) {
     const videoAnalysis = this.analyzeVideoContent(videos, transcripts);
     const style = options.style || this.detectVideoStyle(prompt);
@@ -280,13 +301,7 @@ Instructions:
 3. Preserve chronological or thematic clarity.
 `;
 
-    const timeoutPromise = new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('Gemini API timeout after 30 seconds')), 30000)
-    );
-
-    const result = await Promise.race([this.model.generateContent(fullPrompt), timeoutPromise]);
-    const response = await result.response;
-    const content = response.text();
+    const content = await this.generateContentWithTimeout(fullPrompt);
 
     return {
       success: true,
@@ -356,13 +371,7 @@ Rules:
 - Order segments intentionally for strong storytelling.
 `;
 
-    const timeoutPromise = new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('Gemini API timeout after 30 seconds')), 30000)
-    );
-
-    const result = await Promise.race([this.model.generateContent(fullPrompt), timeoutPromise]);
-    const response = await result.response;
-    const rawText = response.text();
+    const rawText = await this.generateContentWithTimeout(fullPrompt);
 
     const parsed = this.parseVideoStoryPlan(rawText, videos, {
       ...options,
@@ -396,9 +405,6 @@ Rules:
     };
   }
 
-  /**
-   * Parse, validate, AND repair model-returned story plan so every required selected video is included
-   */
   parseVideoStoryPlan(rawPlan, videos, options = {}) {
     const videoById = new Map((videos || []).map((v) => [v.id, v]));
     const requiredVideoIds = Array.isArray(options.requiredVideoIds) && options.requiredVideoIds.length > 0
@@ -478,7 +484,6 @@ Rules:
       });
     }
 
-    // Repair: enforce inclusion of every explicitly selected video!
     const includedIds = new Set(validatedSegments.map((s) => s.videoId));
     const repairedMissingVideos = [];
 
@@ -487,18 +492,7 @@ Rules:
       const video = videoById.get(reqId);
       if (!video) continue;
 
-      const maxDur =
-        typeof video.duration === 'number' && Number.isFinite(video.duration) && video.duration > 0
-          ? video.duration
-          : 0;
-      const fallbackEnd =
-        introHint && maxDur > 0
-          ? Math.min(introHint, maxDur)
-          : introHint
-          ? introHint
-          : maxDur > 0
-          ? maxDur
-          : 0;
+      const fallbackEnd = this.resolveFallbackDuration(video, introHint);
 
       if (fallbackEnd <= 0) continue;
 
@@ -533,7 +527,6 @@ Rules:
       };
     }
 
-    // Clean sequential IDs and last transition
     validatedSegments.forEach((seg, idx) => {
       seg.id = `segment_${idx + 1}`;
       seg.transition = idx < validatedSegments.length - 1 ? seg.transition || 'fade' : 'none';
@@ -552,17 +545,7 @@ Rules:
     const introHint = this.extractIntroDurationHint(prompt);
 
     return (videos || []).map((video, index) => {
-      const maxDur =
-        typeof video.duration === 'number' && Number.isFinite(video.duration) && video.duration > 0
-          ? video.duration
-          : 0;
-
-      const endTime =
-        introHint && maxDur > 0
-          ? Math.min(introHint, maxDur)
-          : introHint
-          ? introHint
-          : maxDur;
+      const endTime = this.resolveFallbackDuration(video, introHint);
 
       const duration = Number(Math.max(0, endTime).toFixed(2));
 
@@ -612,7 +595,7 @@ Rules:
     };
   }
 
-  async generateFallbackTextStory(prompt, videos, transcripts) {
+  generateFallbackTextStory(prompt, videos, transcripts) {
     const analysis = this.analyzeVideoContent(videos, transcripts);
     const title = this.extractTitleFromPrompt(prompt);
 

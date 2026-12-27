@@ -1,12 +1,11 @@
 const { spawn } = require('child_process');
-const ffmpeg = require('fluent-ffmpeg');
 const ffmpegPath = require('@ffmpeg-installer/ffmpeg').path;
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const axios = require('axios');
+const { ensureTempDir, removeFileQuietly } = require('./mediaUtils');
 
-ffmpeg.setFfmpegPath(ffmpegPath);
+// earlier: imported unused fluent-ffmpeg -> now: spawn FFmpeg directly and reuse mediaUtils temp helpers
 
 const ASPECT_DIMENSIONS = {
   '16:9': { width: 1280, height: 720 },
@@ -21,16 +20,10 @@ const MAX_THREADS = '2'; // Keep memory/CPU friendly for Render free tier
 
 class VideoProcessingService {
   constructor() {
-    this.tempDir = path.join(os.tmpdir(), 'footageflow', 'story-render');
-    this.outputDir = path.join(os.tmpdir(), 'footageflow', 'story-output');
+    this.tempDir = ensureTempDir('story-render');
+    this.outputDir = ensureTempDir('story-output');
 
-    [this.tempDir, this.outputDir].forEach((dir) => {
-      if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir, { recursive: true });
-      }
-    });
-
-    console.log('🎬 Video processing service initialized (ffmpeg:', ffmpegPath, ')');
+    console.log('Video processing service initialized (ffmpeg:', ffmpegPath, ')');
   }
 
   getDimensions(aspectRatio = '16:9') {
@@ -432,7 +425,7 @@ class VideoProcessingService {
           transitionMode = 'fade';
         } catch (transitionError) {
           console.warn(
-            '⚠️ Dynamic fade transitions failed, retrying with straight-cut concatenation:',
+            'Dynamic fade transitions failed, retrying with straight-cut concatenation:',
             transitionError.message
           );
           await this.concatenateClipsStraightCut(
@@ -502,16 +495,7 @@ class VideoProcessingService {
   }
 
   cleanup(filePaths) {
-    (filePaths || []).forEach((filePath) => {
-      if (!filePath) return;
-      try {
-        if (fs.existsSync(filePath)) {
-          fs.unlinkSync(filePath);
-        }
-      } catch (err) {
-        console.warn(`⚠️ Failed to clean temp file ${filePath}:`, err.message);
-      }
-    });
+    (filePaths || []).forEach(removeFileQuietly);
   }
 }
 

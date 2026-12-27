@@ -3,13 +3,13 @@ const prisma = require('./prisma');
 
 class SimpleVisionService {
   constructor() {
+    // earlier: checked unused CLARIFAI_API_KEY -> now: Gemini only
     this.geminiApiKey = process.env.GEMINI_API_KEY;
-    this.clarifaiApiKey = process.env.CLARIFAI_API_KEY;
     this.geminiModel = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
     this.geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${this.geminiModel}:generateContent`;
 
-    if (!this.geminiApiKey && !this.clarifaiApiKey) {
-      console.log('⚠️ No AI API keys found. Vision analysis features will be limited.');
+    if (!this.geminiApiKey) {
+      console.log('GEMINI_API_KEY not found. Vision analysis features will be limited.');
     }
   }
 
@@ -52,7 +52,7 @@ Return ONLY a JSON array of objects with: label, confidence (0-1), type (object/
             }));
         }
       } catch (error) {
-        console.warn('⚠️ Gemini tag generation failed:', error.message);
+        console.warn('Gemini tag generation failed:', error.message);
       }
     }
 
@@ -74,7 +74,6 @@ Return ONLY a JSON array of objects with: label, confidence (0-1), type (object/
     return uniqueTags.sort((a, b) => b.confidence - a.confidence);
   }
 
-  // Process video for vision analysis using PostgreSQL directly
   async processVideoVision(videoId, videoUrl) {
     try {
       const video = await prisma.video.update({
@@ -105,33 +104,13 @@ Return ONLY a JSON array of objects with: label, confidence (0-1), type (object/
 
       return uniqueTags;
     } catch (error) {
-      console.error(`❌ Vision analysis error for video ${videoId}:`, error.message);
+      console.error(`Vision analysis error for video ${videoId}:`, error.message);
       await prisma.video.update({
         where: { id: videoId },
         data: { visionStatus: 'failed' },
       }).catch(() => {});
       throw error;
     }
-  }
-
-  async getVisionStatus(videoId) {
-    const video = await prisma.video.findUnique({
-      where: { id: videoId },
-      include: { tags: { orderBy: { confidence: 'desc' } } },
-    });
-
-    if (!video) {
-      throw new Error('Video not found');
-    }
-
-    return {
-      status: video.visionStatus,
-      tags: video.tags,
-    };
-  }
-
-  async autoAnalyzeVideo(videoId, videoUrl) {
-    return this.processVideoVision(videoId, videoUrl);
   }
 }
 

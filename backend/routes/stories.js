@@ -22,16 +22,41 @@ const STORY_INCLUDE = {
   },
 };
 
-const serializeStoryRecord = (record) => {
-  let parsed = {};
-  if (record.storyData) {
-    try {
-      parsed = JSON.parse(record.storyData);
-    } catch {
-      parsed = {};
-    }
+const parseStoryData = (storyData) => {
+  if (!storyData) return {};
+  try {
+    return JSON.parse(storyData) || {};
+  } catch {
+    return {};
   }
+};
 
+const getOwnedStory = (storyId, userId, options = {}) =>
+  prisma.story.findFirst({
+    where: {
+      id: storyId,
+      userId,
+    },
+    ...options,
+  });
+
+const createStatusUpdater = (storyId) => async (status) => {
+  await prisma.story.update({
+    where: { id: storyId },
+    data: { status },
+  }).catch(() => { });
+};
+
+const buildTranscriptsMap = (videos) => {
+  const transcriptsByVideoId = {};
+  for (const v of videos) {
+    if (v.transcript) transcriptsByVideoId[v.id] = v.transcript;
+  }
+  return transcriptsByVideoId;
+};
+
+const serializeStoryRecord = (record) => {
+  const parsed = parseStoryData(record.storyData);
   const playableUrl = record.generatedVideoUrl || parsed.generatedVideoUrl || parsed.videoUrl || null;
   const isVideoStory = parsed.storyType === 'video' || (!parsed.content && Boolean(parsed.storyPlan));
   const isVideoGenerated = Boolean(playableUrl);
@@ -41,7 +66,6 @@ const serializeStoryRecord = (record) => {
     id: record.id,
     userId: record.userId,
     prompt: record.prompt,
-    // Never report a video story as completed if no playable video exists!
     status: isVideoStory && !isVideoGenerated && record.status === 'completed' ? 'failed' : record.status,
     generatedVideoUrl: playableUrl,
     videoUrl: playableUrl,
@@ -56,8 +80,8 @@ const buildStoryVideoCreates = (storyPlan, validVideoIdSet) => {
   const planClips = Array.isArray(storyPlan?.segments)
     ? storyPlan.segments
     : Array.isArray(storyPlan?.clips)
-    ? storyPlan.clips
-    : [];
+      ? storyPlan.clips
+      : [];
 
   return planClips
     .filter((clip) => clip && validVideoIdSet.has(clip.videoId))
@@ -69,8 +93,9 @@ const buildStoryVideoCreates = (storyPlan, validVideoIdSet) => {
     }));
 };
 
-// Generate a new story (persisted in PostgreSQL with accurate lifecycle status)
 router.post('/generate', authenticateToken, async (req, res) => {
+  let initialStoryId = null;
+
   try {
     const {
       prompt,
@@ -131,12 +156,11 @@ router.post('/generate', authenticateToken, async (req, res) => {
       });
     }
 
-    // Preserve explicit selection order when provided
     const orderedVideos =
       explicitIds.length > 0
         ? explicitIds
-            .map((id) => videos.find((v) => v.id === id))
-            .filter(Boolean)
+          .map((id) => videos.find((v) => v.id === id))
+          .filter(Boolean)
         : videos;
 
     const storyOptions = {
@@ -147,12 +171,8 @@ router.post('/generate', authenticateToken, async (req, res) => {
       trimSilence: Boolean(trimSilence),
     };
 
-    const transcriptsByVideoId = {};
-    for (const v of orderedVideos) {
-      if (v.transcript) transcriptsByVideoId[v.id] = v.transcript;
-    }
+    const transcriptsByVideoId = buildTranscriptsMap(orderedVideos);
 
-    // Create initial DB record in 'planning' state so status is accurate throughout
     const initialStory = await prisma.story.create({
       data: {
         userId,
@@ -165,13 +185,9 @@ router.post('/generate', authenticateToken, async (req, res) => {
         }),
       },
     });
+    initialStoryId = initialStory.id;
 
-    const updateStatus = async (status) => {
-      await prisma.story.update({
-        where: { id: initialStory.id },
-        data: { status },
-      }).catch(() => {});
-    };
+    const updateStatus = createStatusUpdater(initialStory.id);
 
     let result;
     if (storyType === 'text') {
@@ -196,8 +212,8 @@ router.post('/generate', authenticateToken, async (req, res) => {
       storyType === 'text'
         ? 'completed'
         : finalPlayableUrl
-        ? 'completed'
-        : 'failed';
+          ? 'completed'
+          : 'failed';
 
     const storyDataPayload = {
       ...result,
@@ -223,11 +239,11 @@ router.post('/generate', authenticateToken, async (req, res) => {
         status: finalStatus,
         ...(storyVideoCreates.length > 0
           ? {
-              storyVideos: {
-                deleteMany: {},
-                create: storyVideoCreates,
-              },
-            }
+            storyVideos: {
+              deleteMany: {},
+              create: storyVideoCreates,
+            },
+          }
           : {}),
       },
       include: STORY_INCLUDE,
@@ -242,11 +258,19 @@ router.post('/generate', authenticateToken, async (req, res) => {
         storyType === 'text'
           ? 'Text story generated successfully!'
           : finalStatus === 'completed'
-          ? 'Video story generated and rendered successfully!'
-          : `Story plan saved, but rendering failed: ${result.renderError || 'Unknown render error'}`,
+            ? 'Video story generated and rendered successfully!'
+            : `Story plan saved, but rendering failed: ${result.renderError || 'Unknown render error'}`,
     });
   } catch (error) {
     console.error('Error generating story:', error.message);
+
+    if (initialStoryId) {
+      await prisma.story.update({
+        where: { id: initialStoryId },
+        data: { status: 'failed' },
+      }).catch(() => { });
+    }
+
     res.status(500).json({
       success: false,
       error: 'Failed to generate story',
@@ -255,14 +279,9 @@ router.post('/generate', authenticateToken, async (req, res) => {
   }
 });
 
-// Retry rendering an existing saved video story plan (NO Gemini call!)
 router.post('/:id/retry-render', authenticateToken, async (req, res) => {
   try {
-    const record = await prisma.story.findFirst({
-      where: {
-        id: req.params.id,
-        userId: req.user.userId,
-      },
+    const record = await getOwnedStory(req.params.id, req.user.userId, {
       include: STORY_INCLUDE,
     });
 
@@ -270,16 +289,8 @@ router.post('/:id/retry-render', authenticateToken, async (req, res) => {
       return res.status(404).json({ success: false, error: 'Story not found' });
     }
 
-    let parsed = {};
-    if (record.storyData) {
-      try {
-        parsed = JSON.parse(record.storyData);
-      } catch {
-        parsed = {};
-      }
-    }
+    const parsed = parseStoryData(record.storyData);
 
-    // Reconstruct plan from storyData OR ordered StoryVideo rows
     let storyPlan = parsed.storyPlan || null;
     if (!storyPlan || !Array.isArray(storyPlan.segments) || storyPlan.segments.length === 0) {
       if (record.storyVideos && record.storyVideos.length > 0) {
@@ -332,19 +343,12 @@ router.post('/:id/retry-render', authenticateToken, async (req, res) => {
       });
     }
 
-    const updateStatus = async (status) => {
-      await prisma.story.update({
-        where: { id: record.id },
-        data: { status },
-      }).catch(() => {});
-    };
-
     const result = await storyGenerationService.renderExistingPlan(storyPlan, videos, {
       storyId: record.id,
       title: parsed.title || storyPlan.title,
       description: parsed.description || storyPlan.description,
       aspectRatio: parsed.options?.aspectRatio || storyPlan.aspectRatio || '16:9',
-      onStatus: updateStatus,
+      onStatus: createStatusUpdater(record.id),
     });
 
     const playableUrl = result.generatedVideoUrl || result.videoUrl || null;
@@ -381,12 +385,13 @@ router.post('/:id/retry-render', authenticateToken, async (req, res) => {
     console.error('Error retrying story render:', error.message);
     res.status(500).json({
       success: false,
-      error: error.message || 'Failed to retry rendering',
+      error: process.env.NODE_ENV === 'development'
+        ? (error.message || 'Failed to retry rendering')
+        : 'Failed to retry rendering',
     });
   }
 });
 
-// Get all user stories from PostgreSQL
 router.get('/', authenticateToken, async (req, res) => {
   try {
     const records = await prisma.story.findMany({
@@ -405,43 +410,9 @@ router.get('/', authenticateToken, async (req, res) => {
   }
 });
 
-// Get single story (owner-scoped)
-router.get('/:id', authenticateToken, async (req, res) => {
-  try {
-    const record = await prisma.story.findFirst({
-      where: {
-        id: req.params.id,
-        userId: req.user.userId,
-      },
-      include: STORY_INCLUDE,
-    });
-
-    if (!record) {
-      return res.status(404).json({
-        success: false,
-        error: 'Story not found',
-      });
-    }
-
-    res.json({
-      success: true,
-      story: serializeStoryRecord(record),
-    });
-  } catch (error) {
-    console.error('Error fetching story:', error.message);
-    res.status(500).json({ success: false, error: 'Failed to fetch story' });
-  }
-});
-
-// Delete story (owner-scoped)
 router.delete('/:id', authenticateToken, async (req, res) => {
   try {
-    const existing = await prisma.story.findFirst({
-      where: {
-        id: req.params.id,
-        userId: req.user.userId,
-      },
-    });
+    const existing = await getOwnedStory(req.params.id, req.user.userId);
 
     if (!existing) {
       return res.status(404).json({ error: 'Story not found' });
@@ -452,228 +423,6 @@ router.delete('/:id', authenticateToken, async (req, res) => {
   } catch (error) {
     console.error('Error deleting story:', error.message);
     res.status(500).json({ error: 'Failed to delete story' });
-  }
-});
-
-// Get story generation status (owner-scoped)
-router.get('/:id/status', authenticateToken, async (req, res) => {
-  try {
-    const story = await prisma.story.findFirst({
-      where: {
-        id: req.params.id,
-        userId: req.user.userId,
-      },
-      select: {
-        id: true,
-        prompt: true,
-        status: true,
-        createdAt: true,
-        updatedAt: true,
-        generatedVideoUrl: true,
-        storyVideos: {
-          select: {
-            order: true,
-            startTime: true,
-            endTime: true,
-            video: {
-              select: {
-                id: true,
-                title: true,
-                thumbnailUrl: true,
-              },
-            },
-          },
-          orderBy: { order: 'asc' },
-        },
-      },
-    });
-
-    if (!story) {
-      return res.status(404).json({ error: 'Story not found' });
-    }
-
-    res.json({
-      id: story.id,
-      prompt: story.prompt,
-      status: story.status,
-      createdAt: story.createdAt,
-      updatedAt: story.updatedAt,
-      hasVideo: Boolean(story.generatedVideoUrl),
-      clipCount: story.storyVideos.length,
-      clips: story.storyVideos,
-    });
-  } catch (error) {
-    console.error('Error fetching story status:', error.message);
-    res.status(500).json({ error: 'Failed to fetch story status' });
-  }
-});
-
-// Regenerate story preserving original prompt, selected videos, storyType, and settings
-router.post('/:id/regenerate', authenticateToken, async (req, res) => {
-  try {
-    const existingStory = await prisma.story.findFirst({
-      where: {
-        id: req.params.id,
-        userId: req.user.userId,
-      },
-      include: STORY_INCLUDE,
-    });
-
-    if (!existingStory) {
-      return res.status(404).json({ success: false, error: 'Story not found' });
-    }
-
-    let parsed = {};
-    if (existingStory.storyData) {
-      try {
-        parsed = JSON.parse(existingStory.storyData);
-      } catch {
-        parsed = {};
-      }
-    }
-
-    const originalType = parsed.storyType === 'text' ? 'text' : 'video';
-    const originalIds = Array.isArray(parsed.selectedVideoIds) && parsed.selectedVideoIds.length > 0
-      ? parsed.selectedVideoIds
-      : Array.isArray(parsed.videoIds) && parsed.videoIds.length > 0
-      ? parsed.videoIds
-      : Array.from(new Set((existingStory.storyVideos || []).map((sv) => sv.videoId)));
-    const originalOptions = parsed.options || {};
-
-    const videos = await prisma.video.findMany({
-      where: {
-        userId: req.user.userId,
-        ...(originalIds.length > 0 ? { id: { in: originalIds } } : {}),
-      },
-      include: { tags: true, transcript: true },
-    });
-
-    if (videos.length === 0) {
-      return res.status(400).json({
-        success: false,
-        error: 'Original source videos are no longer available.',
-      });
-    }
-
-    const orderedVideos =
-      originalIds.length > 0
-        ? originalIds.map((id) => videos.find((v) => v.id === id)).filter(Boolean)
-        : videos;
-
-    const updateStatus = async (status) => {
-      await prisma.story.update({
-        where: { id: existingStory.id },
-        data: { status },
-      }).catch(() => {});
-    };
-
-    const transcriptsByVideoId = {};
-    for (const v of orderedVideos) {
-      if (v.transcript) transcriptsByVideoId[v.id] = v.transcript;
-    }
-
-    const result =
-      originalType === 'text'
-        ? await storyGenerationService.generateTextStory(
-            existingStory.prompt,
-            orderedVideos,
-            transcriptsByVideoId,
-            originalOptions
-          )
-        : await storyGenerationService.generateVideoStory(
-            existingStory.prompt,
-            orderedVideos,
-            orderedVideos.map((v) => v.id),
-            originalOptions,
-            { onStatus: updateStatus }
-          );
-
-    const playableUrl = result.generatedVideoUrl || result.videoUrl || null;
-    const finalStatus =
-      originalType === 'text'
-        ? 'completed'
-        : playableUrl
-        ? 'completed'
-        : 'failed';
-
-    const validVideoIdSet = new Set(orderedVideos.map((v) => v.id));
-    const storyVideoCreates = buildStoryVideoCreates(result.storyPlan, validVideoIdSet);
-
-    const updated = await prisma.story.update({
-      where: { id: existingStory.id },
-      data: {
-        generatedVideoUrl: playableUrl,
-        status: finalStatus,
-        storyData: JSON.stringify({
-          ...parsed,
-          ...result,
-          storyType: originalType,
-          selectedVideoIds: orderedVideos.map((v) => v.id),
-          videoIds: orderedVideos.map((v) => v.id),
-          options: originalOptions,
-          isVideoGenerated: Boolean(playableUrl),
-          renderError: result.renderError || null,
-        }),
-        ...(storyVideoCreates.length > 0
-          ? {
-              storyVideos: {
-                deleteMany: {},
-                create: storyVideoCreates,
-              },
-            }
-          : {}),
-      },
-      include: STORY_INCLUDE,
-    });
-
-    res.json({
-      success: finalStatus === 'completed',
-      story: serializeStoryRecord(updated),
-      message:
-        finalStatus === 'completed'
-          ? 'Story regenerated successfully!'
-          : `Story regenerated, but rendering failed: ${result.renderError || 'Unknown error'}`,
-    });
-  } catch (error) {
-    console.error('Error regenerating story:', error.message);
-    res.status(500).json({ success: false, error: 'Failed to regenerate story' });
-  }
-});
-
-// Get story suggestions based on user's videos
-router.get('/suggestions/prompts', authenticateToken, async (req, res) => {
-  try {
-    const topTags = await prisma.tag.findMany({
-      where: {
-        video: {
-          userId: req.user.userId,
-        },
-      },
-      select: {
-        label: true,
-        type: true,
-      },
-      orderBy: {
-        confidence: 'desc',
-      },
-      take: 10,
-    });
-
-    const suggestions = [
-      'Merge the first 5 seconds of both selected videos into one 10-second video',
-      'Make a story of my Goa trip',
-      'Show my trekking moments',
-      'Create a day in the life video story',
-      'Create a behind-the-scenes documentary',
-    ];
-
-    res.json({
-      suggestions: suggestions.slice(0, 5),
-      basedOnTags: topTags.slice(0, 5),
-    });
-  } catch (error) {
-    console.error('Error generating suggestions:', error.message);
-    res.status(500).json({ error: 'Failed to generate suggestions' });
   }
 });
 

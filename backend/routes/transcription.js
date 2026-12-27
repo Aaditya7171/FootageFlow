@@ -1,66 +1,33 @@
 const express = require('express');
 const router = express.Router();
 const prisma = require('../services/prisma');
-const transcriptionService = require('../services/simpleTranscriptionService');
 const deepgramTranscriptionService = require('../services/deepgramTranscriptionService');
 const { authenticateToken } = require('../auth');
 const { claimVideoStage, findTranscriptMatches } = require('../services/mediaUtils');
 
-// Transcribe a specific video (owner-scoped)
-router.post('/transcribe/:videoId', authenticateToken, async (req, res) => {
-  try {
-    const { videoId } = req.params;
-    const { language = 'original' } = req.body;
+const MAX_STATUS_VIDEO_IDS = 100;
 
-    const video = await prisma.video.findFirst({
-      where: {
-        id: videoId,
-        userId: req.user.userId,
-      },
-    });
+const getOwnedVideo = (videoId, userId, options = {}) =>
+  prisma.video.findFirst({
+    where: {
+      id: videoId,
+      userId,
+    },
+    ...options,
+  });
 
-    if (!video) {
-      return res.status(404).json({
-        success: false,
-        error: 'Video not found',
-      });
-    }
-
-    if (video.transcriptionStatus === 'completed' && language !== 'original') {
-      await prisma.transcript.deleteMany({ where: { videoId } });
-      await prisma.video.update({
-        where: { id: videoId },
-        data: { transcriptionStatus: 'pending' },
-      });
-    }
-
-    const result = await transcriptionService.processVideoTranscription(videoId, video.url, language);
-
-    res.json({
-      success: true,
-      message: 'Transcription completed',
-      language,
-      transcript: result,
-    });
-  } catch (error) {
-    console.error('Transcription route error:', error.message);
-    res.status(500).json({
-      success: false,
-      error: error.message || 'Transcription failed',
-    });
-  }
-});
+const sendServerError = (res, logLabel, error, fallbackMessage) => {
+  console.error(`${logLabel}:`, error.message);
+  return res.status(500).json({
+    success: false,
+    error: process.env.NODE_ENV === 'development' ? (error.message || fallbackMessage) : fallbackMessage,
+  });
+};
 
 // Get transcript for a video (owner-scoped)
 router.get('/transcript/:videoId', authenticateToken, async (req, res) => {
   try {
-    const { videoId } = req.params;
-
-    const video = await prisma.video.findFirst({
-      where: {
-        id: videoId,
-        userId: req.user.userId,
-      },
+    const video = await getOwnedVideo(req.params.videoId, req.user.userId, {
       include: { transcript: true },
     });
 
@@ -83,11 +50,7 @@ router.get('/transcript/:videoId', authenticateToken, async (req, res) => {
       transcript: video.transcript,
     });
   } catch (error) {
-    console.error('Get transcript route error:', error.message);
-    res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to get transcript',
-    });
+    return sendServerError(res, 'Get transcript route error', error, 'Failed to get transcript');
   }
 });
 
@@ -96,7 +59,7 @@ router.get('/search', authenticateToken, async (req, res) => {
   try {
     const { query } = req.query;
 
-    if (!query || query.trim().length < 2) {
+    if (!query || typeof query !== 'string' || query.trim().length < 2) {
       return res.status(400).json({
         success: false,
         error: 'Search query must be at least 2 characters long',
@@ -139,15 +102,10 @@ router.get('/search', authenticateToken, async (req, res) => {
       query: q,
     });
   } catch (error) {
-    console.error('Search transcripts route error:', error.message);
-    res.status(500).json({
-      success: false,
-      error: error.message || 'Search failed',
-    });
+    return sendServerError(res, 'Search transcripts route error', error, 'Search failed');
   }
 });
 
-// Get transcription status for multiple videos (owner-scoped)
 router.post('/status', authenticateToken, async (req, res) => {
   try {
     const { videoIds } = req.body;
@@ -159,9 +117,20 @@ router.post('/status', authenticateToken, async (req, res) => {
       });
     }
 
+    const safeVideoIds = videoIds
+      .filter((id) => typeof id === 'string' && id.trim().length > 0)
+      .slice(0, MAX_STATUS_VIDEO_IDS);
+
+    if (safeVideoIds.length === 0) {
+      return res.json({
+        success: true,
+        statuses: {},
+      });
+    }
+
     const videos = await prisma.video.findMany({
       where: {
-        id: { in: videoIds },
+        id: { in: safeVideoIds },
         userId: req.user.userId,
       },
       select: {
@@ -193,27 +162,25 @@ router.post('/status', authenticateToken, async (req, res) => {
       statuses: statusMap,
     });
   } catch (error) {
-    console.error('Get transcription status route error:', error.message);
-    res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to get transcription status',
-    });
+    return sendServerError(res, 'Get transcription status route error', error, 'Failed to get transcription status');
   }
 });
 
-// Multilingual transcription with Deepgram (atomic claim + owner-scoped)
 router.post('/transcribe-multilingual/:videoId', authenticateToken, async (req, res) => {
   const { videoId } = req.params;
+  let didStartProcessing = false;
 
   try {
     const { languages = ['en-US'] } = req.body;
 
-    const video = await prisma.video.findFirst({
-      where: {
-        id: videoId,
-        userId: req.user.userId,
-      },
-    });
+    if (!Array.isArray(languages)) {
+      return res.status(400).json({
+        success: false,
+        error: 'languages must be an array',
+      });
+    }
+
+    const video = await getOwnedVideo(videoId, req.user.userId);
 
     if (!video) {
       return res.status(404).json({
@@ -223,8 +190,8 @@ router.post('/transcribe-multilingual/:videoId', authenticateToken, async (req, 
     }
 
     const supportedLanguages = deepgramTranscriptionService.getSupportedLanguages();
-    const validLanguages = languages.filter((lang) =>
-      deepgramTranscriptionService.isLanguageSupported(lang)
+    const validLanguages = languages.filter(
+      (lang) => typeof lang === 'string' && deepgramTranscriptionService.isLanguageSupported(lang)
     );
 
     if (validLanguages.length === 0) {
@@ -247,6 +214,7 @@ router.post('/transcribe-multilingual/:videoId', authenticateToken, async (req, 
       where: { id: videoId },
       data: { transcriptionStatus: 'processing' },
     });
+    didStartProcessing = true;
 
     const result = await deepgramTranscriptionService.transcribeMultiLanguage(
       video.url,
@@ -283,31 +251,23 @@ router.post('/transcribe-multilingual/:videoId', authenticateToken, async (req, 
       metadata: result.metadata,
     });
   } catch (error) {
-    console.error('Multilingual transcription route error:', error.message);
+    if (didStartProcessing) {
+      await prisma.video.updateMany({
+        where: { id: videoId, userId: req.user.userId },
+        data: { transcriptionStatus: 'failed' },
+      }).catch(() => { });
+    }
 
-    await prisma.video.updateMany({
-      where: { id: videoId, userId: req.user.userId },
-      data: { transcriptionStatus: 'failed' },
-    }).catch(() => {});
-
-    res.status(500).json({
-      success: false,
-      error: error.message || 'Multilingual transcription failed',
-    });
+    return sendServerError(res, 'Multilingual transcription route error', error, 'Multilingual transcription failed');
   }
 });
 
-// Get multilingual transcript for a video (owner-scoped from PostgreSQL)
 router.get('/transcript-multilingual/:videoId', authenticateToken, async (req, res) => {
   try {
     const { videoId } = req.params;
     const { language } = req.query;
 
-    const video = await prisma.video.findFirst({
-      where: {
-        id: videoId,
-        userId: req.user.userId,
-      },
+    const video = await getOwnedVideo(videoId, req.user.userId, {
       include: {
         transcript: true,
       },
@@ -346,15 +306,10 @@ router.get('/transcript-multilingual/:videoId', authenticateToken, async (req, r
       processingStatus: transcript.processingStatus || 'completed',
     });
   } catch (error) {
-    console.error('Get multilingual transcript route error:', error.message);
-    res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to get transcript',
-    });
+    return sendServerError(res, 'Get multilingual transcript route error', error, 'Failed to get transcript');
   }
 });
 
-// Get supported languages
 router.get('/supported-languages', (req, res) => {
   try {
     const supportedLanguages = deepgramTranscriptionService.getSupportedLanguages();
@@ -363,11 +318,7 @@ router.get('/supported-languages', (req, res) => {
       supportedLanguages,
     });
   } catch (error) {
-    console.error('Get supported languages route error:', error.message);
-    res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to get supported languages',
-    });
+    return sendServerError(res, 'Get supported languages route error', error, 'Failed to get supported languages');
   }
 });
 
