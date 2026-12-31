@@ -14,7 +14,11 @@ const LoadingSpinner: React.FC<LoadingSpinnerProps> = ({ size = 'md', className 
   };
 
   return (
-    <div className={`flex items-center justify-center ${className}`}>
+    <div
+      role="status"
+      aria-label="Loading"
+      className={`flex items-center justify-center ${className}`}
+    >
       <motion.div
         className={`${sizeClasses[size]} border-2 border-neutral-300 border-t-primary-500 rounded-full`}
         animate={{ rotate: 360 }}

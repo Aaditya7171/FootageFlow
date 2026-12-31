@@ -1,25 +1,9 @@
-/*
- * lightswind.com
- * lightswind.css
- *
- * This file contains a standalone CSS library with custom themes, animations,
- * and utility classes. It does NOT require Tailwind CSS for compilation.
- * Users can directly import this file into their projects.
-   Also works without overriding your tailwind CSS
- */
-
-/* ==========================================================================
-   1. CSS Variables for Theming
-   ========================================================================== */
-
-/* Light (default) theme variables */
 :root {
   --primarylw: #173eff;
   --primarylw-2: #3758f9;
   --darklw: #11131b;
   --darklw-2: #1a1d25;
 
-  /* HSL values for theme colors */
   --background: 0 0% 100%;
   --foreground: 0 0% 0%;
 
@@ -48,25 +32,21 @@
   --input: 0 0% 90%;
   --ring: 0 0% 0%;
 
-  --radius: 0.5rem; /* For rounded corners */
+  --radius: 0.5rem;
 
-  /* Scrollbar colors */
   --scrollbar-thumb: 0 0% 75%;
   --scrollbar-track: 0 0% 95%;
   --scrollbar-hover: 0 0% 65%;
 
-  /* Custom named colors */
   --greedy: #07eae6ff;
 }
 
-/* Dark theme variables */
 .dark {
   --primarylw: #173eff;
   --primarylw-2: #3758f9;
   --darklw: #11131b;
   --darklw-2: #1a1d25;
 
-  /* HSL values for theme colors in dark mode */
   --background: 0 0% 0%;
   --foreground: 0 0% 100%;
 
@@ -91,24 +71,17 @@
   --destructive: 0 62% 30%;
   --destructive-foreground: 0 0% 100%;
 
-  --border: #000; /* Direct hex for dark border */
+  --border: #000;
   --input: 0 0% 20%;
   --ring: 0 0% 20%;
 
-  /* Scrollbar colors for dark mode */
   --scrollbar-thumb: 0 0% 25%;
   --scrollbar-track: 0 0% 10%;
   --scrollbar-hover: 0 0% 35%;
 
-  /* Custom named colors (same as light, but can be overridden if needed) */
   --greedy: #07eae6ff;
 }
 
-/* ==========================================================================
-   2. Keyframe Animations
-   ========================================================================== */
-
-/* Neon Button Animations */
 @keyframes neon-pulse {
   0% {
     transform: scale(1);
@@ -130,7 +103,6 @@
   }
 }
 
-/* Tiny Bar Loader Animation */
 @keyframes TinyBarLoader-anime {
   0% {
     opacity: 1;
@@ -140,21 +112,18 @@
   }
 }
 
-/* Glassmorphism Animated Login Form Background */
 @keyframes GlassLoginAnimateBg {
   100% {
     filter: hue-rotate(360deg);
   }
 }
 
-/* Gradient Animated Background Turn */
 @keyframes GradientAnimatedBgTurn {
   to {
     transform: rotate(1turn);
   }
 }
 
-/* Glassmorphism Marquee Animation */
 @keyframes marquee-right-left {
   0% {
     transform: translateX(0);
@@ -164,8 +133,6 @@
   }
 }
 
-/* Animated Gradient Border Button Property and Animation */
-/* @property MUST be defined at the global scope, not inside a rule */
 @property --border-angle {
   syntax: "<angle>";
   inherits: true;
@@ -177,7 +144,6 @@
   }
 }
 
-/* Product Card Skeleton Loader Animation */
 @keyframes skeletonLoader {
   0% {
     background-position: -2000px 0;
@@ -187,7 +153,6 @@
   }
 }
 
-/* Skeleton Bars Loader Animation */
 @keyframes skeletonBarsLoader {
   0% {
     background-position: -2000px 0;
@@ -197,7 +162,6 @@
   }
 }
 
-/* Animated Cart Button Animations */
 @keyframes AnimatedCartBtntruck {
   0% {
     left: -10%;
@@ -244,7 +208,6 @@
   }
 }
 
-/* Shimmer Effect Animation */
 @keyframes shimmer {
   0% {
     transform: translateX(-100%);
@@ -254,7 +217,6 @@
   }
 }
 
-/* Toast Notification Animations (Desktop & Mobile) */
 @keyframes toast-enter {
   0% {
     transform: translateX(100%);
@@ -296,27 +258,20 @@
   }
 }
 
-/* ==========================================================================
-   3. Base Styles & Global Utilities
-   ========================================================================== */
-
-/* Global Scrollbar Styling */
 * {
   scrollbar-width: thin;
   scrollbar-color: hsl(var(--scrollbar-thumb)) hsl(var(--scrollbar-track));
-  /* Apply font family globally */
-  box-sizing: border-box; /* Good practice for all elements */
+
+  box-sizing: border-box;
 }
 
-/* Body Styling */
 body {
   background-color: hsl(var(--background));
   color: hsl(var(--foreground));
-  margin: 0; /* Reset default body margin */
-  padding: 0; /* Reset default body padding */
+  margin: 0;
+  padding: 0;
 }
 
-/* Overflow handling for dialogs/popovers */
 .command-dialog-open,
 .popover-open {
   overflow: hidden;
@@ -332,43 +287,38 @@ body {
   transition: backdrop-filter 0.2s ease;
 }
 
-/* Border Styling (light and dark modes) */
 .border {
   border-width: 1px;
-  border-color: hsl(var(--border)); /* Use CSS variable for consistency */
+  border-color: hsl(var(--border));
 }
 .dark .border {
   border-color: var(
     --darklw-2
-  ); /* Using darklw-2 as per your original config for dark border */
+  );
 }
 
-/* Smooth Scroll Utility */
 .scroll-smooth {
   scroll-behavior: smooth;
 }
 
-/* Hide Scrollbar Utility */
 .scrollbar-hide {
   scrollbar-width: none;
-  -ms-overflow-style: none; /* For IE and Edge */
+  -ms-overflow-style: none;
 }
 .scrollbar-hide::-webkit-scrollbar {
-  display: none; /* For Chrome, Safari, and Opera */
+  display: none;
 }
 
-/* Custom Card Component Styling */
 .custom-card {
-  border-radius: var(--radius); /* Using CSS variable for radius */
+  border-radius: var(--radius);
   box-shadow:
     0 10px 15px -3px rgba(0, 0, 0, 0.1),
-    0 4px 6px -2px rgba(0, 0, 0, 0.05); /* shadow-lg */
-  padding: 1.5rem; /* spacing.6 */
-  background-color: hsl(var(--card)); /* Use card background color */
-  border: 1px solid hsl(var(--border)); /* Use border color */
+    0 4px 6px -2px rgba(0, 0, 0, 0.05);
+  padding: 1.5rem;
+  background-color: hsl(var(--card));
+  border: 1px solid hsl(var(--border));
 }
 
-/* Dynamic Navigation Classes */
 .dynamicNav-nav-bg {
   background-color: #000000;
   width: 100%;
@@ -393,7 +343,6 @@ body {
   background-color: rgba(255, 255, 255, 0.1);
 }
 
-/* Interactive Gallery Card Styles */
 .InteractiveGalleryCard:hover {
   transform: perspective(1000px);
 }
@@ -404,10 +353,9 @@ body {
   will-change: transform;
 }
 
-/* Glass Marquee Styles */
 .GlassMarqueeContainer {
   display: flex;
-  width: 200%; /* Important for marquee effect */
+  width: 200%;
   gap: 20px;
   white-space: nowrap;
   align-items: center;
@@ -432,7 +380,6 @@ body {
   background: rgba(255, 255, 255, 0.15);
 }
 
-/* Animated Gradient Border Button Styles */
 .gradient-border {
   --border-angle: 0turn;
   background:
@@ -453,7 +400,6 @@ body {
   animation-play-state: paused;
 }
 
-/* Animated Range Input Styles */
 .animatedRangeInput .animatedRangeInputLevel::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 0;
@@ -469,7 +415,6 @@ body {
   box-shadow: -200px 0 0 200px #fff;
 }
 
-/* Toggle Theme Sidebar Transitions */
 .ToggleThemeSidebar {
   transition:
     width 0.4s ease,
@@ -482,14 +427,12 @@ body {
   width: 64px;
 }
 
-/* Smooth transition for theme changes */
 .transition-colors {
   transition:
     background-color 0.4s,
     color 0.4s;
 }
 
-/* Content Max Height and Overflow for dialogs/popovers */
 .dropdown-content,
 .select-content,
 .popover-content,
@@ -498,12 +441,10 @@ body {
   overflow-y: auto;
 }
 
-/* No Scroll Utility */
 .no-scroll {
   overflow: hidden;
 }
 
-/* Custom Scrollbar Styling */
 .custom-scrollbar::-webkit-scrollbar {
   width: 5px;
   height: 5px;
@@ -527,14 +468,12 @@ body {
   background: transparent;
 }
 
-/* Flex Wrap Tabs Layout */
 .flex-wrap-tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem; /* 4px */
+  gap: 0.25rem;
 }
 
-/* Sidebar Scrollable Syntax Scrollbar */
 .sidebar-scrollable-syntax::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -552,11 +491,6 @@ body {
   background-color: #b3b3b3;
 }
 
-/* ==========================================================================
-   4. Utility Classes (Explicitly Defined)
-   ========================================================================== */
-
-/* Color Utilities (text- and background- colors) */
 .text-greedy {
   color: var(--greedy);
 }
@@ -718,7 +652,6 @@ body {
   background-color: hsl(var(--ring));
 }
 
-/* Scrollbar Color Utilities */
 .text-scrollbar-thumb {
   color: hsl(var(--scrollbar-thumb));
 }
@@ -738,7 +671,6 @@ body {
   background-color: hsl(var(--scrollbar-hover));
 }
 
-/* Animation Utility Classes */
 .neon-pulse-animation {
   animation: neon-pulse 0.6s ease-in-out infinite;
 }
@@ -748,10 +680,7 @@ body {
 .TinyBarLoader {
   animation: TinyBarLoader-anime 1s linear infinite;
 }
-.GlassMarqueeContainer {
-  /* This class is also used for layout, but also for animation */
-  animation: marquee-right-left 12s linear infinite;
-}
+
 .animated-gradient-border-button {
   --border-angle: 0turn;
   animation: bg-spin 3s linear infinite;
@@ -767,7 +696,6 @@ body {
   animation: shimmer 2s infinite;
 }
 
-/* Animated Cart Button Specific Classes */
 .cart-button.clicked .cart-shopping-svg {
   animation: AnimatedCartBtntruck 2s ease-in-out forwards;
 }
@@ -781,7 +709,6 @@ body {
   animation: AnimatedCartBtntxt2 2s ease-in-out forwards;
 }
 
-/* Card Hover Effect */
 .card-hover {
   transition-property: transform;
   transition-duration: 300ms;
@@ -795,11 +722,10 @@ body {
     0 4px 6px -2px rgba(0, 0, 0, 0.05);
 }
 
-/* Toggle Switch Component */
 .toggle-switch {
   position: relative;
-  width: 2.5rem; /* w-10 */
-  height: 1.25rem; /* h-5 */
+  width: 2.5rem;
+  height: 1.25rem;
   border-radius: 9999px;
   background-color: hsl(var(--secondary));
   transition-property: background-color;
@@ -812,19 +738,18 @@ body {
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 1rem; /* w-4 */
-  height: 1rem; /* h-4 */
+  width: 1rem;
+  height: 1rem;
   border-radius: 9999px;
   background-color: hsl(var(--foreground));
   transition-property: transform;
   transition-duration: 200ms;
 }
 .toggle-switch.active .toggle-knob {
-  transform: translateX(1.25rem); /* translate-x-5 */
+  transform: translateX(1.25rem);
   background-color: hsl(var(--background));
 }
 
-/* Dropdown Hover Item */
 .dropdown-hover-item {
   display: flex;
   align-items: center;
@@ -840,7 +765,6 @@ body {
   color: hsl(var(--accent-foreground));
 }
 
-/* Dropdown Category & Item */
 .dropdown-category {
   font-size: 0.75rem;
   font-weight: 500;
@@ -859,7 +783,6 @@ body {
   font-size: 0.875rem;
 }
 
-/* Tabs Background Indicator */
 .tabs-bg-indicator {
   position: absolute;
   border-radius: 0.125rem;
@@ -871,7 +794,6 @@ body {
   transform-origin: center center;
 }
 
-/* Sidebar Menu Indicator */
 .sidebar-menu-indicator {
   position: absolute;
   transition-property: all;
