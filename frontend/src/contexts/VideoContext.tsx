@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect, useRef, ReactNode } from 'react';
 import axios from 'axios';
 
 export interface Tag {
@@ -53,32 +53,28 @@ interface VideoContextType {
 
 const VideoContext = createContext<VideoContextType | undefined>(undefined);
 
+const getErrorMessage = (err: unknown, fallback: string): string => {
+  if (axios.isAxiosError(err)) {
+    return err.response?.data?.error || err.message || fallback;
+  }
+  return err instanceof Error ? err.message : fallback;
+};
+
 export const VideoProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [videos, setVideos] = useState<Video[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadingVideos, setUploadingVideos] = useState<Map<string, { progress: number; title: string; file: File }>>(new Map());
+  const refreshTimeoutRef = useRef<number | null>(null);
 
-  // Auto-refresh videos every 2 minutes to update processing status (less frequent)
   useEffect(() => {
-    const interval = setInterval(() => {
-      // Only refresh if there are videos being processed
-      const hasProcessingVideos = videos.some(video =>
-        video.transcriptionStatus === 'processing' ||
-        video.visionStatus === 'processing'
-      );
-
-      // Only refresh if actively processing and not too many uploads in progress
-      if (hasProcessingVideos && uploadingVideos.size === 0) {
-        console.log('🔄 Auto-refreshing videos for processing status...');
-        fetchVideos();
+    return () => {
+      if (refreshTimeoutRef.current !== null) {
+        window.clearTimeout(refreshTimeoutRef.current);
       }
-    }, 120000); // 2 minutes instead of 30 seconds
-
-    return () => clearInterval(interval);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [videos, uploadingVideos.size]);
+    };
+  }, []);
 
   const fetchVideos = useCallback(async () => {
     try {
@@ -86,22 +82,36 @@ export const VideoProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       setError(null);
       const response = await axios.get('/api/videos');
 
-      // Handle new API response format
       if (response.data.success) {
         setVideos(response.data.videos || []);
       } else {
         throw new Error(response.data.error || 'Failed to fetch videos');
       }
-    } catch (err: any) {
-      setError(err.response?.data?.error || err.message || 'Failed to fetch videos');
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, 'Failed to fetch videos'));
       console.error('Error fetching videos:', err);
     } finally {
       setLoading(false);
     }
   }, []);
 
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      const hasProcessingVideos = videos.some(video =>
+        video.transcriptionStatus === 'processing' ||
+        video.visionStatus === 'processing'
+      );
+
+      if (hasProcessingVideos && uploadingVideos.size === 0) {
+        fetchVideos();
+      }
+    }, 120000);
+
+    return () => window.clearInterval(interval);
+  }, [videos, uploadingVideos.size, fetchVideos]);
+
   const uploadVideo = useCallback(async (file: File, title?: string, description?: string): Promise<Video> => {
-    const uploadId = `upload_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+    const uploadId = `upload_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
     const videoTitle = title || `Video ${new Date().toLocaleDateString()}`;
     let cloudProgressTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -123,12 +133,15 @@ export const VideoProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       setError(null);
       setUploadProgress(0);
 
-      // Create immediate entry for uploading video
-      setUploadingVideos(prev => new Map(prev.set(uploadId, {
-        progress: 0,
-        title: videoTitle,
-        file
-      })));
+      setUploadingVideos(prev => {
+        const newMap = new Map(prev);
+        newMap.set(uploadId, {
+          progress: 0,
+          title: videoTitle,
+          file
+        });
+        return newMap;
+      });
 
       const formData = new FormData();
       formData.append('video', file);
@@ -139,11 +152,10 @@ export const VideoProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         headers: {
           'Content-Type': 'multipart/form-data',
         },
-        timeout: 600000, // 10 minutes timeout for large files
+        timeout: 600000,
         onUploadProgress: (progressEvent) => {
           if (progressEvent.total) {
             const rawPercent = (progressEvent.loaded * 100) / progressEvent.total;
-            // Browser -> backend transfer maps to 0-50%; backend -> Cloudinary takes the remaining time
             const mappedPercent = Math.round(rawPercent * 0.5);
             updateProgress(Math.min(mappedPercent, 50));
 
@@ -169,7 +181,6 @@ export const VideoProvider: React.FC<{ children: ReactNode }> = ({ children }) =
 
       const newVideo = response.data.video;
 
-      // Remove from uploading videos and add to videos list
       setUploadingVideos(prev => {
         const newMap = new Map(prev);
         newMap.delete(uploadId);
@@ -179,22 +190,25 @@ export const VideoProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       setVideos(prev => [newVideo, ...prev]);
       setUploadProgress(100);
 
-      // Refresh videos list to get updated data
-      setTimeout(() => {
+      if (refreshTimeoutRef.current !== null) {
+        window.clearTimeout(refreshTimeoutRef.current);
+      }
+      refreshTimeoutRef.current = window.setTimeout(() => {
         fetchVideos();
       }, 1000);
 
       return newVideo;
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (cloudProgressTimer) {
         clearInterval(cloudProgressTimer);
         cloudProgressTimer = null;
       }
-      const errorMessage = err.response?.data?.error || 'Failed to upload video';
+      const errorMessage = axios.isAxiosError(err)
+        ? err.response?.data?.error || 'Failed to upload video'
+        : 'Failed to upload video';
       setError(errorMessage);
       setUploadProgress(0);
 
-      // Remove failed upload from uploading videos
       setUploadingVideos(prev => {
         const newMap = new Map(prev);
         newMap.delete(uploadId);
@@ -208,8 +222,7 @@ export const VideoProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       }
       setLoading(false);
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [fetchVideos]);
 
   const deleteVideo = useCallback(async (id: string) => {
     try {
@@ -217,8 +230,8 @@ export const VideoProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       setError(null);
       await axios.delete(`/api/videos/${id}`);
       setVideos(prev => prev.filter(video => video.id !== id));
-    } catch (err: any) {
-      setError(err.response?.data?.error || 'Failed to delete video');
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, 'Failed to delete video'));
       throw err;
     } finally {
       setLoading(false);
@@ -231,14 +244,14 @@ export const VideoProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       setError(null);
       const response = await axios.put(`/api/videos/${id}`, updates);
       const updatedVideo = response.data;
-      
-      setVideos(prev => prev.map(video => 
+
+      setVideos(prev => prev.map(video =>
         video.id === id ? updatedVideo : video
       ));
-      
+
       return updatedVideo;
-    } catch (err: any) {
-      setError(err.response?.data?.error || 'Failed to update video');
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, 'Failed to update video'));
       throw err;
     } finally {
       setLoading(false);
@@ -251,8 +264,8 @@ export const VideoProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       setError(null);
       const response = await axios.get(`/api/videos/search?query=${encodeURIComponent(query)}`);
       return response.data;
-    } catch (err: any) {
-      setError(err.response?.data?.error || 'Failed to search videos');
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, 'Failed to search videos'));
       throw err;
     } finally {
       setLoading(false);
@@ -265,15 +278,14 @@ export const VideoProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       setError(null);
       const response = await axios.get(`/api/videos/${id}`);
 
-      // Handle new API response format
       if (response.data.success) {
         return response.data.video;
       } else {
         throw new Error(response.data.error || 'Failed to fetch video');
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Error fetching video:', err);
-      setError(err.response?.data?.error || err.message || 'Failed to fetch video');
+      setError(getErrorMessage(err, 'Failed to fetch video'));
       throw err;
     } finally {
       setLoading(false);

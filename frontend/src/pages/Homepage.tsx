@@ -15,6 +15,7 @@ import {
   RefreshCw,
   CheckCircle,
   AlertCircle,
+  X,
 } from 'lucide-react';
 import { useVideo } from '../contexts/VideoContext';
 import { useAuth } from '../contexts/AuthContext';
@@ -89,6 +90,38 @@ interface DashboardStory {
   }>;
 }
 
+const getStatusIcon = (status: string) => {
+  switch (status) {
+    case 'completed':
+      return <CheckCircle className="w-4 h-4 text-emerald-400" />;
+    case 'planning':
+    case 'rendering':
+    case 'uploading':
+    case 'processing':
+      return <RefreshCw className="w-4 h-4 text-amber-400 animate-spin" />;
+    case 'failed':
+      return <AlertCircle className="w-4 h-4 text-red-400" />;
+    default:
+      return <Clock className="w-4 h-4 text-white/60" />;
+  }
+};
+
+const formatTimestamp = (seconds?: number) => {
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds)) return null;
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+};
+
+const formatDate = (dateString: string) => {
+  return new Date(dateString).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+};
+
 const Homepage: React.FC = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -103,7 +136,6 @@ const Homepage: React.FC = () => {
   const [searchMatches, setSearchMatches] = useState<Record<string, SearchVideoMatch>>({});
   const [isSearching, setIsSearching] = useState(false);
 
-  // Stories tab state
   const [stories, setStories] = useState<DashboardStory[]>([]);
   const [storiesLoading, setStoriesLoading] = useState(false);
   const [selectedStory, setSelectedStory] = useState<DashboardStory | null>(null);
@@ -138,7 +170,6 @@ const Homepage: React.FC = () => {
     setVisibleVideoCount(6);
   }, [searchQuery]);
 
-  // Lock background page scroll whenever a modal overlay is open
   useEffect(() => {
     const isModalOpen = showStoryGenerator || showUpload || isStoryModalOpen;
     if (!isModalOpen) return;
@@ -151,7 +182,6 @@ const Homepage: React.FC = () => {
     };
   }, [showStoryGenerator, showUpload, isStoryModalOpen]);
 
-  // Owner-scoped backend search for videos
   useEffect(() => {
     const q = searchQuery.trim();
     if (!q) {
@@ -163,25 +193,25 @@ const Homepage: React.FC = () => {
 
     if (activeTab !== 'videos') return;
 
-    let cancelled = false;
-    const timer = setTimeout(async () => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
       setIsSearching(true);
       try {
         const response = await axios.get(`${API_BASE_URL}/api/videos/search`, {
           params: { query: q },
+          signal: controller.signal,
         });
-        if (cancelled) return;
         const results = Array.isArray(response.data) ? response.data : [];
         setFilteredVideos(results);
         const matchMap: Record<string, SearchVideoMatch> = {};
-        results.forEach((v: any) => {
+        results.forEach((v: { id?: string; matches?: SearchVideoMatch }) => {
           if (v.id && v.matches) {
             matchMap[v.id] = v.matches;
           }
         });
         setSearchMatches(matchMap);
-      } catch {
-        if (cancelled) return;
+      } catch (err) {
+        if (axios.isCancel(err)) return;
         const ql = q.toLowerCase();
         setFilteredVideos(
           videos.filter(
@@ -193,13 +223,15 @@ const Homepage: React.FC = () => {
         );
         setSearchMatches({});
       } finally {
-        if (!cancelled) setIsSearching(false);
+        if (!controller.signal.aborted) {
+          setIsSearching(false);
+        }
       }
     }, 300);
 
     return () => {
-      cancelled = true;
-      clearTimeout(timer);
+      controller.abort();
+      window.clearTimeout(timer);
     };
   }, [searchQuery, videos, activeTab]);
 
@@ -239,44 +271,15 @@ const Homepage: React.FC = () => {
       if (!response.data?.success && response.data?.message) {
         alert(response.data.message);
       }
-    } catch (err: any) {
-      alert(err.response?.data?.error || 'Retry rendering failed');
+    } catch (err: unknown) {
+      const message = axios.isAxiosError(err)
+        ? err.response?.data?.error || 'Retry rendering failed'
+        : 'Retry rendering failed';
+      alert(message);
       await fetchStories();
     } finally {
       setRetryingStoryId(null);
     }
-  };
-
-  const getStatusIcon = (status: string) => {
-    switch (status) {
-      case 'completed':
-        return <CheckCircle className="w-4 h-4 text-emerald-400" />;
-      case 'planning':
-      case 'rendering':
-      case 'uploading':
-      case 'processing':
-        return <RefreshCw className="w-4 h-4 text-amber-400 animate-spin" />;
-      case 'failed':
-        return <AlertCircle className="w-4 h-4 text-red-400" />;
-      default:
-        return <Clock className="w-4 h-4 text-white/60" />;
-    }
-  };
-
-  const formatTimestamp = (seconds?: number) => {
-    if (typeof seconds !== 'number' || !Number.isFinite(seconds)) return null;
-    const mins = Math.floor(seconds / 60);
-    const secs = Math.floor(seconds % 60);
-    return `${mins}:${secs.toString().padStart(2, '0')}`;
-  };
-
-  const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
   };
 
   const totalVideos = videos.length;
@@ -293,7 +296,6 @@ const Homepage: React.FC = () => {
 
   return (
     <div className="space-y-8">
-      {/* Welcome Header */}
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
@@ -307,7 +309,6 @@ const Homepage: React.FC = () => {
         </p>
       </motion.div>
 
-      {/* Action Buttons */}
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
@@ -331,7 +332,6 @@ const Homepage: React.FC = () => {
         </AnimatedButton>
       </motion.div>
 
-      {/* Stats Cards */}
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
@@ -375,14 +375,12 @@ const Homepage: React.FC = () => {
         </div>
       </motion.div>
 
-      {/* Videos & Stories Tabs Section */}
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.3 }}
         className="space-y-6"
       >
-        {/* Tab Switcher */}
         <div className="flex items-center justify-between gap-4 flex-wrap">
           <div className="inline-flex items-center p-1 rounded-xl bg-black/25 border border-white/15 backdrop-blur-md">
             <button
@@ -433,7 +431,6 @@ const Homepage: React.FC = () => {
           )}
         </div>
 
-        {/* Search Bar */}
         <div className="relative">
           <Search className="absolute left-4 top-1/2 transform -translate-y-1/2 w-5 h-5 text-white/50" />
           <input
@@ -449,7 +446,6 @@ const Homepage: React.FC = () => {
           />
         </div>
 
-        {/* Tab Content */}
         {activeTab === 'videos' ? (
           <>
             {error && (
@@ -832,7 +828,6 @@ const Homepage: React.FC = () => {
         )}
       </motion.div>
 
-      {/* Upload Modal */}
       {showUpload && (
         <VideoUpload
           onClose={() => setShowUpload(false)}
@@ -843,17 +838,18 @@ const Homepage: React.FC = () => {
         />
       )}
 
-      {/* Story Generator Modal */}
       {showStoryGenerator && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-black/20 backdrop-blur-xl border border-white/10 rounded-2xl p-6 max-w-4xl w-full max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-6">
               <h2 className="text-2xl font-semibold text-white">AI Story Generator</h2>
               <button
+                type="button"
+                aria-label="Close story generator"
                 onClick={() => setShowStoryGenerator(false)}
                 className="p-2 rounded-lg hover:bg-white/10 transition-colors text-white/70 hover:text-white"
               >
-                ×
+                <X className="w-5 h-5" />
               </button>
             </div>
             <StoryGenerator
@@ -868,7 +864,6 @@ const Homepage: React.FC = () => {
         </div>
       )}
 
-      {/* Story Reader / Video Player Modal */}
       <StoryModal
         isOpen={isStoryModalOpen}
         onClose={() => {

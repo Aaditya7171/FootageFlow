@@ -27,6 +27,19 @@ const RATING_LABELS: Record<number, string> = {
   10: 'Love it!',
 };
 
+const getStarColor = (starNumber: number, current: number) => {
+  if (starNumber > current) {
+    return 'bg-white/10 border-white/15 text-white/50 hover:bg-white/15 hover:text-white/80';
+  }
+  if (current <= 4) {
+    return 'bg-gradient-to-br from-rose-500 to-amber-500 border-rose-400/60 text-white shadow-md shadow-rose-900/30';
+  }
+  if (current <= 7) {
+    return 'bg-gradient-to-br from-amber-500 to-yellow-400 border-amber-300/60 text-slate-950 shadow-md shadow-amber-900/30';
+  }
+  return 'bg-gradient-to-br from-emerald-500 to-teal-400 border-emerald-300/60 text-white shadow-md shadow-emerald-900/30';
+};
+
 const ContactUs: React.FC = () => {
   const { user } = useAuth();
   const [rating, setRating] = useState(0);
@@ -64,32 +77,18 @@ const ContactUs: React.FC = () => {
       } else {
         throw new Error(response.data?.error || 'Failed to send feedback');
       }
-    } catch (error: any) {
-      setSubmitMessage({
-        type: 'error',
-        text: error?.response?.data?.error || 'Failed to send feedback. Please try again.',
-      });
+    } catch (error: unknown) {
+      const text = axios.isAxiosError(error)
+        ? error.response?.data?.error || 'Failed to send feedback. Please try again.'
+        : 'Failed to send feedback. Please try again.';
+      setSubmitMessage({ type: 'error', text });
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const getStarColor = (starNumber: number, current: number) => {
-    if (starNumber > current) {
-      return 'bg-white/10 border-white/15 text-white/50 hover:bg-white/15 hover:text-white/80';
-    }
-    if (current <= 4) {
-      return 'bg-gradient-to-br from-rose-500 to-amber-500 border-rose-400/60 text-white shadow-md shadow-rose-900/30';
-    }
-    if (current <= 7) {
-      return 'bg-gradient-to-br from-amber-500 to-yellow-400 border-amber-300/60 text-slate-950 shadow-md shadow-amber-900/30';
-    }
-    return 'bg-gradient-to-br from-emerald-500 to-teal-400 border-emerald-300/60 text-white shadow-md shadow-emerald-900/30';
-  };
-
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 py-4 space-y-5">
-      {/* Header */}
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
@@ -103,14 +102,12 @@ const ContactUs: React.FC = () => {
         </p>
       </motion.div>
 
-      {/* Elevated Feedback Form Card */}
       <motion.div
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.05 }}
         className="relative overflow-hidden bg-black/30 backdrop-blur-xl border border-white/15 rounded-2xl p-5 sm:p-8 shadow-2xl"
       >
-        {/* Subtle top accent bar */}
         <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-blue-500 via-purple-500 to-emerald-400" />
 
         <div className="flex items-center gap-3.5 mb-6">
@@ -125,7 +122,6 @@ const ContactUs: React.FC = () => {
           </div>
         </div>
 
-        {/* Status Banner */}
         {submitMessage && (
           <motion.div
             initial={{ opacity: 0, y: -8 }}
@@ -146,7 +142,6 @@ const ContactUs: React.FC = () => {
         )}
 
         <form onSubmit={handleSubmitFeedback} className="space-y-6">
-          {/* Account Info */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
               <label className="block text-xs font-medium uppercase tracking-wider text-white/60 mb-1.5">
@@ -172,7 +167,6 @@ const ContactUs: React.FC = () => {
             </div>
           </div>
 
-          {/* 1-10 Rating */}
           <div>
             <div className="flex items-center justify-between mb-2.5">
               <label className="text-xs font-medium uppercase tracking-wider text-white/75">
@@ -180,7 +174,7 @@ const ContactUs: React.FC = () => {
               </label>
               <span className="text-xs font-semibold text-white/90">
                 {activeRating > 0
-                  ? `${activeRating}/10 — ${RATING_LABELS[activeRating] || ''}`
+                  ? `${activeRating}/10 - ${RATING_LABELS[activeRating] || ''}`
                   : 'Tap a star to rate'}
               </span>
             </div>
@@ -210,7 +204,6 @@ const ContactUs: React.FC = () => {
             </div>
           </div>
 
-          {/* Message */}
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-xs font-medium uppercase tracking-wider text-white/75">
@@ -228,7 +221,6 @@ const ContactUs: React.FC = () => {
             />
           </div>
 
-          {/* Submit */}
           <AnimatedButton
             type="submit"
             loading={isSubmitting}
@@ -241,7 +233,6 @@ const ContactUs: React.FC = () => {
         </form>
       </motion.div>
 
-      {/* Compact Direct Email Strip */}
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}

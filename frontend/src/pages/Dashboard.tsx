@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Plus, Search, Video, Clock, Tag, Sparkles } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Plus, Video, Clock, Tag, Sparkles } from 'lucide-react';
 import { useVideo } from '../contexts/VideoContext';
 import { useAuth } from '../contexts/AuthContext';
 import VideoUpload from '../components/VideoUpload';
@@ -13,54 +14,55 @@ import PasswordSetup from '../components/PasswordSetup';
 
 const Dashboard: React.FC = () => {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const { videos, loading, error, fetchVideos } = useVideo();
   const [showUpload, setShowUpload] = useState(false);
   const [showStoryGenerator, setShowStoryGenerator] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery] = useState('');
   const [filteredVideos, setFilteredVideos] = useState(videos);
   const [activeTab, setActiveTab] = useState<'videos' | 'stories'>('videos');
   const [showPasswordSetup, setShowPasswordSetup] = useState(false);
+
+  const processingCount = videos.filter(
+    video => video.transcriptionStatus === 'processing' || video.visionStatus === 'processing'
+  ).length;
+
+  const completedCount = videos.filter(
+    video => video.transcriptionStatus === 'completed' && video.visionStatus === 'completed'
+  ).length;
 
   useEffect(() => {
     fetchVideos();
   }, [fetchVideos]);
 
-  // Poll for video status updates every 10 seconds if there are processing videos
   useEffect(() => {
-    const processingCount = getProcessingCount();
+    if (processingCount === 0) return;
 
-    if (processingCount > 0) {
-      console.log(`📊 Found ${processingCount} videos still processing, starting polling...`);
+    const pollInterval = window.setInterval(() => {
+      fetchVideos();
+    }, 10000);
 
-      const pollInterval = setInterval(() => {
-        console.log('🔄 Polling for video status updates...');
-        fetchVideos();
-      }, 10000); // Poll every 10 seconds
+    return () => {
+      window.clearInterval(pollInterval);
+    };
+  }, [processingCount, fetchVideos]);
 
-      return () => {
-        console.log('⏹️ Stopping video status polling');
-        clearInterval(pollInterval);
-      };
-    }
-  }, [videos, fetchVideos]);
-
-  // Check if user needs password setup
   useEffect(() => {
     if (user && user.provider === 'firebase-google' && (user as any).needsPasswordSetup !== false) {
-      // Show password setup after a short delay
-      const timer = setTimeout(() => {
+      const timer = window.setTimeout(() => {
         setShowPasswordSetup(true);
       }, 2000);
-      return () => clearTimeout(timer);
+      return () => window.clearTimeout(timer);
     }
   }, [user]);
 
   useEffect(() => {
     if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
       const filtered = videos.filter(video =>
-        video.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        video.description?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        video.tags.some(tag => tag.label.toLowerCase().includes(searchQuery.toLowerCase()))
+        video.title.toLowerCase().includes(q) ||
+        video.description?.toLowerCase().includes(q) ||
+        video.tags.some(tag => tag.label.toLowerCase().includes(q))
       );
       setFilteredVideos(filtered);
     } else {
@@ -70,21 +72,7 @@ const Dashboard: React.FC = () => {
 
   const handleUploadComplete = () => {
     setShowUpload(false);
-    fetchVideos(); // Refresh the video list
-  };
-
-  const getProcessingCount = () => {
-    return videos.filter(video => 
-      video.transcriptionStatus === 'processing' || 
-      video.visionStatus === 'processing'
-    ).length;
-  };
-
-  const getCompletedCount = () => {
-    return videos.filter(video => 
-      video.transcriptionStatus === 'completed' && 
-      video.visionStatus === 'completed'
-    ).length;
+    fetchVideos();
   };
 
   if (loading && videos.length === 0) {
@@ -97,7 +85,6 @@ const Dashboard: React.FC = () => {
 
   return (
     <div className="space-y-8">
-      {/* Header */}
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
@@ -134,7 +121,6 @@ const Dashboard: React.FC = () => {
         </div>
       </motion.div>
 
-      {/* Stats Cards */}
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
@@ -159,7 +145,7 @@ const Dashboard: React.FC = () => {
               <Clock className="w-6 h-6 text-yellow-400" />
             </div>
             <div>
-              <p className="text-2xl font-semibold text-white">{getProcessingCount()}</p>
+              <p className="text-2xl font-semibold text-white">{processingCount}</p>
               <p className="text-white/70 text-sm">Processing</p>
             </div>
           </div>
@@ -171,14 +157,13 @@ const Dashboard: React.FC = () => {
               <Tag className="w-6 h-6 text-green-400" />
             </div>
             <div>
-              <p className="text-2xl font-semibold text-white">{getCompletedCount()}</p>
+              <p className="text-2xl font-semibold text-white">{completedCount}</p>
               <p className="text-white/70 text-sm">Ready</p>
             </div>
           </div>
         </div>
       </motion.div>
 
-      {/* Navigation Tabs */}
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
@@ -186,6 +171,7 @@ const Dashboard: React.FC = () => {
         className="flex items-center space-x-1 bg-white/10 backdrop-blur-md border border-white/20 p-1 rounded-full w-fit"
       >
         <button
+          type="button"
           onClick={() => setActiveTab('videos')}
           className={`px-6 py-2 rounded-full font-medium transition-all duration-300 ${
             activeTab === 'videos'
@@ -199,6 +185,7 @@ const Dashboard: React.FC = () => {
           </div>
         </button>
         <button
+          type="button"
           onClick={() => setActiveTab('stories')}
           className={`px-6 py-2 rounded-full font-medium transition-all duration-300 ${
             activeTab === 'stories'
@@ -213,7 +200,6 @@ const Dashboard: React.FC = () => {
         </button>
       </motion.div>
 
-      {/* Enhanced Search Bar */}
       {activeTab === 'videos' && videos.length > 0 && (
         <motion.div
           initial={{ opacity: 0, y: 20 }}
@@ -221,13 +207,11 @@ const Dashboard: React.FC = () => {
           transition={{ duration: 0.4, delay: 0.3 }}
         >
           <EnhancedSearch onResultSelect={(video) => {
-            // Navigate to video detail or handle selection
-            window.location.href = `/video/${video.id}`;
+            navigate(`/video/${video.id}`);
           }} />
         </motion.div>
       )}
 
-      {/* Upload Modal */}
       {showUpload && (
         <motion.div
           initial={{ opacity: 0 }}
@@ -248,7 +232,6 @@ const Dashboard: React.FC = () => {
         </motion.div>
       )}
 
-      {/* Story Generator Modal */}
       {showStoryGenerator && (
         <motion.div
           initial={{ opacity: 0 }}
@@ -275,19 +258,14 @@ const Dashboard: React.FC = () => {
                   Close
                 </AnimatedButton>
               </div>
-              <StoryGenerator onStoryGenerated={() => {
-                setShowStoryGenerator(false);
-                // Optionally refresh or navigate
-              }} />
+              <StoryGenerator onStoryGenerated={() => setShowStoryGenerator(false)} />
             </div>
           </motion.div>
         </motion.div>
       )}
 
-      {/* Content based on active tab */}
       {activeTab === 'videos' ? (
         <>
-          {/* Videos Grid */}
           {error && (
             <motion.div
               initial={{ opacity: 0, y: 20 }}
@@ -359,7 +337,6 @@ const Dashboard: React.FC = () => {
           )}
         </>
       ) : (
-        /* Stories Tab */
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
@@ -369,12 +346,10 @@ const Dashboard: React.FC = () => {
         </motion.div>
       )}
 
-      {/* Password Setup Modal */}
       {showPasswordSetup && (
         <PasswordSetup
           onComplete={() => {
             setShowPasswordSetup(false);
-            // Refresh user data
             window.location.reload();
           }}
           onSkip={() => setShowPasswordSetup(false)}

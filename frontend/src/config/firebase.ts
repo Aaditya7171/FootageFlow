@@ -28,22 +28,10 @@ if (missingKeys.length > 0) {
   );
 }
 
-if (import.meta.env.DEV) {
-  console.log('🔥 Firebase Config:', {
-    projectId: firebaseConfig.projectId,
-    authDomain: firebaseConfig.authDomain,
-    apiKeySet: Boolean(firebaseConfig.apiKey),
-    appIdSet: Boolean(firebaseConfig.appId),
-  });
-}
-
-// Initialize Firebase
 const app = initializeApp(firebaseConfig);
 
-// Initialize Firebase Authentication and get a reference to the service
 export const auth = getAuth(app);
 
-// Initialize Google Auth Provider with proper configuration
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({
   prompt: 'select_account',
@@ -51,7 +39,6 @@ googleProvider.setCustomParameters({
   include_granted_scopes: 'true',
 });
 
-// Add additional scopes for Google OAuth
 googleProvider.addScope('profile');
 googleProvider.addScope('email');
 

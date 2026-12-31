@@ -5,6 +5,24 @@ import AuthFormSimple from '../components/AuthFormSimple';
 import { useAuth } from '../contexts/AuthContext';
 
 
+const FEATURES = [
+  {
+    icon: Video,
+    title: 'Upload & Store',
+    description: 'Securely upload your videos to the cloud with automatic processing'
+  },
+  {
+    icon: Search,
+    title: 'AI-Powered Search',
+    description: 'Find any video using natural language queries and smart tagging'
+  },
+  {
+    icon: Sparkles,
+    title: 'Story Generation',
+    description: 'Create compelling narratives by combining your video clips'
+  }
+];
+
 const Login: React.FC = () => {
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
   const { login } = useAuth();
@@ -19,28 +37,9 @@ const Login: React.FC = () => {
     setAuthMode(prev => prev === 'login' ? 'signup' : 'login');
   };
 
-  const features = [
-    {
-      icon: Video,
-      title: 'Upload & Store',
-      description: 'Securely upload your videos to the cloud with automatic processing'
-    },
-    {
-      icon: Search,
-      title: 'AI-Powered Search',
-      description: 'Find any video using natural language queries and smart tagging'
-    },
-    {
-      icon: Sparkles,
-      title: 'Story Generation',
-      description: 'Create compelling narratives by combining your video clips'
-    }
-  ];
-
   return (
     <div className="min-h-screen py-12 px-4 sm:px-6 lg:px-8 relative">
       <div className="max-w-6xl mx-auto">
-        {/* Header */}
         <motion.div
           className="text-center mb-12"
           initial={{ opacity: 0, y: -20 }}
@@ -63,7 +62,6 @@ const Login: React.FC = () => {
         </motion.div>
 
         <div className="grid lg:grid-cols-2 gap-12 items-center">
-          {/* Left side - Features */}
           <motion.div
             initial={{ opacity: 0, x: -30 }}
             animate={{ opacity: 1, x: 0 }}
@@ -75,7 +73,7 @@ const Login: React.FC = () => {
             </h2>
 
             <div className="space-y-6">
-              {features.map((feature, index) => (
+              {FEATURES.map((feature, index) => (
                 <motion.div
                   key={feature.title}
                   className="flex items-start space-x-4"
@@ -98,21 +96,17 @@ const Login: React.FC = () => {
             </div>
           </motion.div>
 
-          {/* Right side - Authentication */}
           <motion.div
             initial={{ opacity: 0, x: 30 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.6, delay: 0.4 }}
             className="space-y-6"
           >
-            {/* JWT Authentication Form */}
             <AuthFormSimple
               mode={authMode}
               onToggleMode={toggleAuthMode}
               onSuccess={handleAuthSuccess}
             />
-
-
           </motion.div>
         </div>
       </div>

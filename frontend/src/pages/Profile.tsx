@@ -10,8 +10,7 @@ import {
   Calendar,
   Mail,
   CheckCircle,
-  AlertCircle,
-  Home
+  AlertCircle
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useVideo } from '../contexts/VideoContext';
@@ -25,6 +24,15 @@ interface ProfileData {
   username: string;
   avatar: string;
 }
+
+const formatDuration = (seconds: number) => {
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  if (hours > 0) {
+    return `${hours}h ${minutes}m`;
+  }
+  return `${minutes}m`;
+};
 
 const Profile: React.FC = () => {
   const { user, refreshUser } = useAuth();
@@ -69,7 +77,6 @@ const Profile: React.FC = () => {
         setIsLoading(true);
         setMessage({ type: 'success', text: 'Uploading image...' });
 
-        // Create FormData for file upload
         const formData = new FormData();
         formData.append('image', file);
 
@@ -88,13 +95,15 @@ const Profile: React.FC = () => {
           throw new Error(data.error || 'Failed to upload image');
         }
 
-        // Set the uploaded image URL
         setProfileData(prev => ({ ...prev, avatar: data.imageUrl }));
         setPreviewImage(data.imageUrl);
         setMessage({ type: 'success', text: 'Image uploaded successfully!' });
 
-      } catch (error: any) {
-        setMessage({ type: 'error', text: error.message });
+      } catch (error: unknown) {
+        setMessage({
+          type: 'error',
+          text: error instanceof Error ? error.message : 'Failed to upload image'
+        });
       } finally {
         setIsLoading(false);
       }
@@ -126,8 +135,11 @@ const Profile: React.FC = () => {
       setIsEditing(false);
       setPreviewImage(null);
       setMessage({ type: 'success', text: 'Profile updated successfully!' });
-    } catch (error: any) {
-      setMessage({ type: 'error', text: error.message });
+    } catch (error: unknown) {
+      setMessage({
+        type: 'error',
+        text: error instanceof Error ? error.message : 'Failed to update profile'
+      });
     } finally {
       setIsLoading(false);
     }
@@ -145,9 +157,8 @@ const Profile: React.FC = () => {
     setMessage(null);
   };
 
-  // Calculate user stats
   const totalVideos = videos.length;
-  const processedVideos = videos.filter(video => 
+  const processedVideos = videos.filter(video =>
     video.transcriptionStatus === 'completed' && video.visionStatus === 'completed'
   ).length;
   const totalDuration = videos.reduce((acc, video) => acc + (video.duration || 0), 0);
@@ -156,22 +167,12 @@ const Profile: React.FC = () => {
     year: 'numeric'
   }) : 'Unknown';
 
-  const formatDuration = (seconds: number) => {
-    const hours = Math.floor(seconds / 3600);
-    const minutes = Math.floor((seconds % 3600) / 60);
-    if (hours > 0) {
-      return `${hours}h ${minutes}m`;
-    }
-    return `${minutes}m`;
-  };
-
   if (!user) {
     return null;
   }
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-4 space-y-5">
-      {/* Header */}
       <motion.div
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
@@ -181,7 +182,6 @@ const Profile: React.FC = () => {
         <p className="text-white/70 text-sm sm:text-base">Manage your account and view your statistics</p>
       </motion.div>
 
-      {/* Error/Success Messages */}
       {message && (
         <motion.div
           initial={{ opacity: 0, y: -10 }}
@@ -202,7 +202,6 @@ const Profile: React.FC = () => {
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        {/* Profile Information */}
         <motion.div
           initial={{ opacity: 0, x: -16 }}
           animate={{ opacity: 1, x: 0 }}
@@ -242,7 +241,6 @@ const Profile: React.FC = () => {
             </div>
 
             <div className="space-y-6">
-              {/* Avatar */}
               <div className="flex items-center space-x-6">
                 <div className="relative">
                   <div className="w-24 h-24 rounded-full overflow-hidden bg-gradient-to-r from-blue-500 to-purple-500 flex items-center justify-center">
@@ -258,6 +256,8 @@ const Profile: React.FC = () => {
                   </div>
                   {isEditing && (
                     <button
+                      type="button"
+                      aria-label="Upload profile photo"
                       onClick={() => fileInputRef.current?.click()}
                       className="absolute -bottom-2 -right-2 w-8 h-8 bg-blue-500 rounded-full flex items-center justify-center hover:bg-blue-600 transition-colors"
                     >
@@ -284,7 +284,6 @@ const Profile: React.FC = () => {
                 </div>
               </div>
 
-              {/* Form Fields */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div>
                   <label className="block text-sm font-medium text-white/90 mb-2">Display Name</label>
@@ -317,7 +316,7 @@ const Profile: React.FC = () => {
                     <input
                       type="email"
                       value={profileData.email}
-                      disabled={true} // Email should not be editable
+                      disabled={true}
                       className="w-full pl-12 pr-4 py-3 rounded-xl backdrop-blur-md border transition-all duration-300 bg-white/5 border-white/10 text-white/70 cursor-not-allowed"
                     />
                   </div>
@@ -328,7 +327,6 @@ const Profile: React.FC = () => {
           </div>
         </motion.div>
 
-        {/* Statistics */}
         <motion.div
           initial={{ opacity: 0, x: 20 }}
           animate={{ opacity: 1, x: 0 }}
@@ -379,7 +377,6 @@ const Profile: React.FC = () => {
             </div>
           </div>
 
-          {/* Account Type */}
           <div className="bg-black/20 backdrop-blur-xl border border-white/10 rounded-2xl p-6">
             <h3 className="text-xl font-semibold text-white mb-4">Account</h3>
             <div className="space-y-3">

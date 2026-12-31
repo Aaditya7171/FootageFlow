@@ -123,12 +123,6 @@
     @apply bg-gradient-to-r from-primary-500 to-primary-400 bg-clip-text text-transparent;
   }
 
-  .text-gradient-animated {
-    @apply bg-gradient-to-r from-primary-500 via-primary-400 to-primary-500 bg-clip-text text-transparent;
-    background-size: 200% 100%;
-    animation: gradient-shift 3s ease-in-out infinite;
-  }
-
   .animate-pulse-slow {
     animation: pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
   }
@@ -145,7 +139,6 @@
     animation: shimmer 2s linear infinite;
   }
 
-  /* Glass-morphic styles for authentication */
   .glass-card {
     background: rgba(255, 255, 255, 0.1);
     backdrop-filter: blur(20px);
@@ -175,7 +168,6 @@
     box-shadow: 0 5px 15px rgba(255, 90, 95, 0.2);
   }
 
-  /* Animated gradient text */
   .text-gradient-animated {
     background: linear-gradient(45deg, #ff5a5f, #7c3aed, #3b82f6, #ec4899);
     background-size: 400% 400%;
@@ -192,7 +184,6 @@
   }
 }
 
-/* Custom scrollbar */
 ::-webkit-scrollbar {
   width: 8px;
 }
@@ -209,7 +200,6 @@
   @apply bg-neutral-700;
 }
 
-/* Loading animations */
 .loading-dots {
   display: inline-block;
 }
@@ -224,11 +214,6 @@
   40% { content: '.'; }
   60% { content: '..'; }
   80%, 100% { content: '...'; }
-}
-
-@keyframes gradient-shift {
-  0%, 100% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
 }
 
 @keyframes float {
@@ -246,7 +231,6 @@
   100% { background-position: 200% 0; }
 }
 
-/* Particle animation */
 @keyframes particle-float {
   0%, 100% {
     transform: translateY(0px) rotate(0deg);
@@ -258,7 +242,6 @@
   }
 }
 
-/* Ripple effect */
 @keyframes ripple {
   0% {
     transform: scale(0);
@@ -270,7 +253,6 @@
   }
 }
 
-/* Subtle white + blue breathing glow for brand logo */
 .logo-breathing-glow {
   animation: logo-breath 3.4s ease-in-out infinite;
 }
