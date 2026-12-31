@@ -49,30 +49,30 @@ const formatTimestamp = (seconds?: number) => {
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 };
 
+const formatDate = (dateString: string) => {
+  try {
+    return new Date(dateString).toLocaleDateString('en-US', {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return 'Unknown date';
+  }
+};
+
 const StoryModal: React.FC<StoryModalProps> = ({ isOpen, onClose, story }) => {
-  if (!story) return null;
-
-  const playableUrl = story.videoUrl || story.generatedVideoUrl;
-  const segments = story.storyPlan?.segments || [];
-
-  const formatDate = (dateString: string) => {
-    try {
-      return new Date(dateString).toLocaleDateString('en-US', {
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-    } catch {
-      return 'Unknown date';
-    }
-  };
+  const playableUrl = story?.videoUrl || story?.generatedVideoUrl;
+  const segments = story?.storyPlan?.segments || [];
 
   return (
     <AnimatePresence>
-      {isOpen && (
+      {isOpen && story && (
         <motion.div
+          role="dialog"
+          aria-modal="true"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -86,7 +86,6 @@ const StoryModal: React.FC<StoryModalProps> = ({ isOpen, onClose, story }) => {
             className="relative w-full max-w-4xl max-h-[90vh] bg-white rounded-2xl shadow-2xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Header */}
             <div className="relative bg-gradient-to-r from-blue-600 to-purple-600 px-6 py-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center space-x-3">
@@ -124,6 +123,8 @@ const StoryModal: React.FC<StoryModalProps> = ({ isOpen, onClose, story }) => {
                   </div>
                 </div>
                 <button
+                  type="button"
+                  aria-label="Close story modal"
                   onClick={onClose}
                   className="p-2 hover:bg-white/20 rounded-lg transition-colors"
                 >
@@ -132,7 +133,6 @@ const StoryModal: React.FC<StoryModalProps> = ({ isOpen, onClose, story }) => {
               </div>
             </div>
 
-            {/* Content (safe React rendering — no document.write) */}
             <div className="p-6 overflow-y-auto max-h-[calc(90vh-140px)] space-y-6">
               {story.storyType === 'video' ? (
                 <>
@@ -158,7 +158,7 @@ const StoryModal: React.FC<StoryModalProps> = ({ isOpen, onClose, story }) => {
 
                   {(story.renderError || story.renderWarning) && (
                     <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-800 text-sm">
-                      Video render failed: {story.renderError || story.renderWarning}. Your editable story plan is preserved below — use &ldquo;Retry Rendering&rdquo; to try again without re-running AI planning.
+                      Video render failed: {story.renderError || story.renderWarning}. Your editable story plan is preserved below. Use &ldquo;Retry Rendering&rdquo; to try again without re-running AI planning.
                     </div>
                   )}
 
@@ -225,7 +225,6 @@ const StoryModal: React.FC<StoryModalProps> = ({ isOpen, onClose, story }) => {
               )}
             </div>
 
-            {/* Footer */}
             <div className="border-t border-gray-200 px-6 py-4 bg-gray-50">
               <div className="flex items-center justify-between">
                 <div className="text-sm text-gray-600">
@@ -236,13 +235,15 @@ const StoryModal: React.FC<StoryModalProps> = ({ isOpen, onClose, story }) => {
                 <div className="flex space-x-3">
                   {story.storyType === 'text' && story.content && (
                     <button
-                      onClick={() => navigator.clipboard.writeText(story.content || '')}
+                      type="button"
+                      onClick={() => navigator.clipboard.writeText(story.content || '').catch(() => {})}
                       className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
                     >
                       Copy Text
                     </button>
                   )}
                   <button
+                    type="button"
                     onClick={onClose}
                     className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors"
                   >

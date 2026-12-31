@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion } from 'framer-motion';
 import {
   Languages,
@@ -85,7 +85,6 @@ export const formatTranscriptTime = (seconds: number): string => {
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 };
 
-// Normalize utterances or segments from any stored transcription format
 export const extractTranscriptSegments = (data?: TranscriptionData): TranscriptSegment[] => {
   if (!data) return [];
 
@@ -111,7 +110,6 @@ export const extractTranscriptSegments = (data?: TranscriptionData): TranscriptS
     .filter((s) => s.text.length > 0);
 };
 
-// Group consecutive short segments into readable paragraphs while preserving accurate timestamps
 export const groupSegmentsIntoParagraphs = (
   segments: TranscriptSegment[],
   maxChars = 280,
@@ -206,15 +204,21 @@ const MultilingualTranscript: React.FC<MultilingualTranscriptProps> = ({
   const [showSpeakers, setShowSpeakers] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [copySuccess, setCopySuccess] = useState(false);
+  const copyTimeoutRef = useRef<number | null>(null);
 
-  // Sync if parent passes persisted transcript data after mount (avoids duplicate API call)
+  useEffect(() => {
+    return () => {
+      if (copyTimeoutRef.current !== null) {
+        window.clearTimeout(copyTimeoutRef.current);
+      }
+    };
+  }, []);
+
   useEffect(() => {
     if (initialTranscriptions && Object.keys(initialTranscriptions).length > 0) {
       setTranscriptions(initialTranscriptions);
       const langs = Object.keys(initialTranscriptions);
-      if (!langs.includes(selectedLanguage)) {
-        setSelectedLanguage(langs[0]);
-      }
+      setSelectedLanguage((prev) => (langs.includes(prev) ? prev : langs[0]));
       setLoading(false);
       setError(null);
       if (onTranscriptionComplete) {
@@ -223,48 +227,59 @@ const MultilingualTranscript: React.FC<MultilingualTranscriptProps> = ({
       return;
     }
 
-    fetchTranscriptions();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [videoId, initialTranscriptions]);
+    const controller = new AbortController();
 
-  const fetchTranscriptions = async () => {
-    try {
-      setLoading(true);
-      setError(null);
+    const loadTranscriptions = async () => {
+      try {
+        setLoading(true);
+        setError(null);
 
-      const token = localStorage.getItem('token');
-      const response = await axios.get(
-        `${API_BASE_URL}/api/transcription/transcript-multilingual/${videoId}`,
-        {
-          headers: { Authorization: `Bearer ${token}` },
+        const token = localStorage.getItem('token');
+        const response = await axios.get(
+          `${API_BASE_URL}/api/transcription/transcript-multilingual/${videoId}`,
+          {
+            headers: { Authorization: `Bearer ${token}` },
+            signal: controller.signal,
+          }
+        );
+
+        if (response.data.success) {
+          const fetched = response.data.transcriptions || {};
+          setTranscriptions(fetched);
+
+          const availableLanguages = Object.keys(fetched);
+          if (availableLanguages.length > 0) {
+            setSelectedLanguage(availableLanguages[0]);
+          }
+
+          if (onTranscriptionComplete) {
+            onTranscriptionComplete(fetched);
+          }
+        } else {
+          setError(response.data.error || 'Failed to fetch transcriptions');
         }
-      );
-
-      if (response.data.success) {
-        const fetched = response.data.transcriptions || {};
-        setTranscriptions(fetched);
-
-        const availableLanguages = Object.keys(fetched);
-        if (availableLanguages.length > 0) {
-          setSelectedLanguage(availableLanguages[0]);
+      } catch (err: unknown) {
+        if (axios.isCancel(err)) return;
+        if (axios.isAxiosError(err) && err.response?.status === 404) {
+          setError('No transcript is available for this video yet.');
+        } else if (axios.isAxiosError(err)) {
+          setError(err.response?.data?.error || 'Failed to fetch transcriptions');
+        } else {
+          setError('Failed to fetch transcriptions');
         }
-
-        if (onTranscriptionComplete) {
-          onTranscriptionComplete(fetched);
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
         }
-      } else {
-        setError(response.data.error || 'Failed to fetch transcriptions');
       }
-    } catch (err: any) {
-      if (err.response?.status === 404) {
-        setError('No transcript is available for this video yet.');
-      } else {
-        setError(err.response?.data?.error || 'Failed to fetch transcriptions');
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
+    };
+
+    loadTranscriptions();
+
+    return () => {
+      controller.abort();
+    };
+  }, [videoId, initialTranscriptions, onTranscriptionComplete]);
 
   const availableLanguages = useMemo(() => Object.keys(transcriptions), [transcriptions]);
   const currentTranscription = transcriptions[selectedLanguage];
@@ -279,7 +294,6 @@ const MultilingualTranscript: React.FC<MultilingualTranscriptProps> = ({
     [segments]
   );
 
-  // Only show speaker labels when more than one unique speaker is detected
   const hasMultipleSpeakers = useMemo(() => {
     const speakers = new Set(
       segments
@@ -315,7 +329,10 @@ const MultilingualTranscript: React.FC<MultilingualTranscriptProps> = ({
     try {
       await navigator.clipboard.writeText(text);
       setCopySuccess(true);
-      setTimeout(() => setCopySuccess(false), 2000);
+      if (copyTimeoutRef.current !== null) {
+        window.clearTimeout(copyTimeoutRef.current);
+      }
+      copyTimeoutRef.current = window.setTimeout(() => setCopySuccess(false), 2000);
     } catch (err) {
       console.error('Failed to copy text:', err);
     }
@@ -374,7 +391,12 @@ const MultilingualTranscript: React.FC<MultilingualTranscriptProps> = ({
       return;
     }
 
-    triggerDownload(fullText || '', `transcript_${language}_${videoId}.txt`, 'text/plain');
+    const targetText =
+      transcription.transcript ||
+      transcription.fullText ||
+      exportSegments.map((s) => s.text).join(' ');
+
+    triggerDownload(targetText, `transcript_${language}_${videoId}.txt`, 'text/plain');
   };
 
   if (loading) {
@@ -406,7 +428,6 @@ const MultilingualTranscript: React.FC<MultilingualTranscriptProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Header & Controls */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div className="flex items-center space-x-3">
           <h3 className="text-xl font-semibold text-white flex items-center">
@@ -488,7 +509,6 @@ const MultilingualTranscript: React.FC<MultilingualTranscriptProps> = ({
         </div>
       </div>
 
-      {/* Search & Display Toggles */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
         <div className="relative flex-1 max-w-md">
           <Search className="w-4 h-4 text-white/60 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -543,7 +563,6 @@ const MultilingualTranscript: React.FC<MultilingualTranscriptProps> = ({
         </div>
       </div>
 
-      {/* Transcript Content (always expanded & readable by default) */}
       {currentTranscription && (
         <motion.div
           key={selectedLanguage}

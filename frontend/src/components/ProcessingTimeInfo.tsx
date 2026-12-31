@@ -19,23 +19,21 @@ const ProcessingTimeInfo: React.FC<ProcessingTimeInfoProps> = ({
     return `${mb.toFixed(1)} MB`;
   };
 
-  const getEstimatedTime = (stage: string, fileSizeMB: number) => {
-    const mb = fileSizeMB || 20; // Default to 20MB if not provided
-    
-    switch (stage) {
-      case 'uploading':
-        // Estimate: ~1-2 minutes per 10MB
+  const getEstimatedTime = (currentStage: string, fileSizeMB: number) => {
+    const mb = fileSizeMB || 20;
+
+    switch (currentStage) {
+      case 'uploading': {
         const uploadMinutes = Math.max(1, Math.ceil(mb / 10) * 1.5);
         return `${uploadMinutes}-${uploadMinutes + 1} minutes`;
-      
+      }
+
       case 'transcribing':
-        // Fast transcription: 5-10 seconds
         return '5-10 seconds';
-      
+
       case 'generating':
-        // Story generation: 10-30 seconds
         return '10-30 seconds';
-      
+
       default:
         return '1-2 minutes';
     }
@@ -116,7 +114,6 @@ const ProcessingTimeInfo: React.FC<ProcessingTimeInfoProps> = ({
       animate={{ opacity: 1, y: 0 }}
       className={`bg-blue-500/10 backdrop-blur-md rounded-xl p-6 border border-blue-500/20 ${className}`}
     >
-      {/* Header */}
       <div className="flex items-center space-x-3 mb-4">
         <div className="p-2 rounded-lg bg-blue-500/20 text-blue-400">
           {stageInfo.icon}
@@ -127,7 +124,6 @@ const ProcessingTimeInfo: React.FC<ProcessingTimeInfoProps> = ({
         </div>
       </div>
 
-      {/* Estimated Time */}
       <div className="bg-white/5 rounded-lg p-4 mb-4">
         <div className="flex items-center justify-between">
           <span className="text-white/80 font-medium">Estimated Time:</span>
@@ -135,7 +131,6 @@ const ProcessingTimeInfo: React.FC<ProcessingTimeInfoProps> = ({
         </div>
       </div>
 
-      {/* Tips */}
       <div className="space-y-2">
         <div className="flex items-center space-x-2 text-white/60 text-sm">
           <Info className="w-4 h-4" />
@@ -151,7 +146,6 @@ const ProcessingTimeInfo: React.FC<ProcessingTimeInfoProps> = ({
         </ul>
       </div>
 
-      {/* Progress Indicator */}
       {stage !== 'completed' && (
         <div className="mt-4 pt-4 border-t border-white/10">
           <div className="flex items-center space-x-2 text-white/60 text-sm">

@@ -45,8 +45,8 @@ const PasswordSetup: React.FC<PasswordSetupProps> = ({ onComplete, onSkip }) => 
       }
 
       onComplete();
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Password setup failed');
     } finally {
       setIsSubmitting(false);
     }
@@ -99,7 +99,6 @@ const PasswordSetup: React.FC<PasswordSetupProps> = ({ onComplete, onSkip }) => 
               </div>
             )}
 
-            {/* Password Field */}
             <div className="space-y-2">
               <label className="block text-sm font-medium text-white/90">New Password</label>
               <div className="relative">
@@ -114,6 +113,7 @@ const PasswordSetup: React.FC<PasswordSetupProps> = ({ onComplete, onSkip }) => 
                 />
                 <button
                   type="button"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
                   onClick={() => setShowPassword(!showPassword)}
                   className="absolute right-3 top-1/2 transform -translate-y-1/2 transition-colors text-white/50 hover:text-white/80"
                 >
@@ -121,7 +121,6 @@ const PasswordSetup: React.FC<PasswordSetupProps> = ({ onComplete, onSkip }) => 
                 </button>
               </div>
 
-              {/* Password Strength Indicator */}
               {formData.password && (
                 <div className="space-y-2">
                   <div className="flex space-x-1">
@@ -158,7 +157,6 @@ const PasswordSetup: React.FC<PasswordSetupProps> = ({ onComplete, onSkip }) => 
               )}
             </div>
 
-            {/* Confirm Password Field */}
             <div className="space-y-2">
               <label className="block text-sm font-medium text-white/90">Confirm Password</label>
               <div className="relative">
@@ -173,6 +171,7 @@ const PasswordSetup: React.FC<PasswordSetupProps> = ({ onComplete, onSkip }) => 
                 />
                 <button
                   type="button"
+                  aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
                   onClick={() => setShowConfirmPassword(!showConfirmPassword)}
                   className="absolute right-3 top-1/2 transform -translate-y-1/2 transition-colors text-white/50 hover:text-white/80"
                 >
@@ -180,7 +179,6 @@ const PasswordSetup: React.FC<PasswordSetupProps> = ({ onComplete, onSkip }) => 
                 </button>
               </div>
 
-              {/* Password Match Indicator */}
               {formData.confirmPassword && (
                 <div className={`flex items-center space-x-2 text-xs ${passwordsMatch ? 'text-green-400' : 'text-red-400'}`}>
                   {passwordsMatch ? <CheckCircle className="w-3 h-3" /> : <AlertCircle className="w-3 h-3" />}
@@ -189,7 +187,6 @@ const PasswordSetup: React.FC<PasswordSetupProps> = ({ onComplete, onSkip }) => 
               )}
             </div>
 
-            {/* Submit Button */}
             <motion.button
               type="submit"
               disabled={isSubmitting || !isPasswordValid || !passwordsMatch}

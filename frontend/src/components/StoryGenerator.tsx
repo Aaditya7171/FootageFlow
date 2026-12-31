@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Sparkles, Wand2, Play, Clock, CheckCircle, AlertCircle, RefreshCw, Video, Users, BookOpen, Eye } from 'lucide-react';
 import AnimatedButton from './AnimatedButton';
@@ -52,6 +52,23 @@ interface StoryGeneratorProps {
   showStoriesList?: boolean;
 }
 
+const SUGGESTIONS_BY_TYPE: Record<'text' | 'video', string[]> = {
+  text: [
+    'Write an inspiring story about overcoming challenges',
+    'Create a narrative about personal growth and learning',
+    'Tell a story of friendship and adventure',
+    'Write about a life-changing travel experience',
+    'Create a motivational story about achieving dreams',
+  ],
+  video: [
+    'Make a story of my Goa trip',
+    'Show my trekking moments',
+    'Create a day in the life video story',
+    'Make a before and after transformation video',
+    'Create a travel montage with music',
+  ],
+};
+
 const StoryGenerator: React.FC<StoryGeneratorProps> = ({
   onStoryGenerated,
   showStoriesList = false,
@@ -59,7 +76,6 @@ const StoryGenerator: React.FC<StoryGeneratorProps> = ({
   const [prompt, setPrompt] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
   const [stories, setStories] = useState<Story[]>([]);
-  const [suggestions, setSuggestions] = useState<string[]>([]);
   const [generationProgress, setGenerationProgress] = useState(0);
   const [estimatedTime, setEstimatedTime] = useState(0);
   const [currentStep, setCurrentStep] = useState('');
@@ -69,62 +85,42 @@ const StoryGenerator: React.FC<StoryGeneratorProps> = ({
   const [selectedStory, setSelectedStory] = useState<Story | null>(null);
   const [isStoryModalOpen, setIsStoryModalOpen] = useState(false);
   const [retryingStoryId, setRetryingStoryId] = useState<string | null>(null);
+  const progressIntervalRef = useRef<number | null>(null);
+  const completionTimeoutRef = useRef<number | null>(null);
+
+  const suggestions = SUGGESTIONS_BY_TYPE[storyType];
 
   useEffect(() => {
-    fetchStories();
-    fetchSuggestions();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => {
+      if (progressIntervalRef.current !== null) {
+        window.clearInterval(progressIntervalRef.current);
+      }
+      if (completionTimeoutRef.current !== null) {
+        window.clearTimeout(completionTimeoutRef.current);
+      }
+    };
   }, []);
 
-  useEffect(() => {
-    fetchSuggestions();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [storyType]);
-
-  const fetchStories = async () => {
+  const fetchStories = useCallback(async () => {
     try {
-      console.log('📚 Fetching stories from API...');
       const response = await axios.get('/api/stories');
-      console.log('📚 Stories response:', response.data);
 
-      // Handle the new response format
       if (response.data.success && response.data.stories) {
         setStories(response.data.stories);
-        console.log(`📚 Loaded ${response.data.stories.length} stories`);
       } else {
-        // Fallback for old format
-        setStories(response.data || []);
+        setStories(Array.isArray(response.data) ? response.data : []);
       }
     } catch (error) {
       console.error('Error fetching stories:', error);
       setStories([]);
     }
-  };
+  }, []);
 
-  const fetchSuggestions = async () => {
-    try {
-      // Different suggestions based on story type
-      const textSuggestions = [
-        'Write an inspiring story about overcoming challenges',
-        'Create a narrative about personal growth and learning',
-        'Tell a story of friendship and adventure',
-        'Write about a life-changing travel experience',
-        'Create a motivational story about achieving dreams'
-      ];
-
-      const videoSuggestions = [
-        'Make a story of my Goa trip',
-        'Show my trekking moments',
-        'Create a day in the life video story',
-        'Make a before and after transformation video',
-        'Create a travel montage with music'
-      ];
-
-      setSuggestions(storyType === 'text' ? textSuggestions : videoSuggestions);
-    } catch (error) {
-      console.error('Error fetching suggestions:', error);
+  useEffect(() => {
+    if (showStoriesList) {
+      fetchStories();
     }
-  };
+  }, [showStoriesList, fetchStories]);
 
   const handleGenerateStory = async () => {
     if (!prompt.trim()) return;
@@ -132,17 +128,15 @@ const StoryGenerator: React.FC<StoryGeneratorProps> = ({
     try {
       setIsGenerating(true);
       setGenerationProgress(0);
-      setEstimatedTime(30); // 30 seconds estimated
+      setEstimatedTime(30);
       setCurrentStep('Analyzing your prompt...');
 
-      // Simulate progress updates
-      const progressInterval = setInterval(() => {
+      progressIntervalRef.current = window.setInterval(() => {
         setGenerationProgress(prev => {
           if (prev < 90) {
-            const increment = Math.floor(Math.random() * 15) + 5; // 5-19% integer increments
+            const increment = Math.floor(Math.random() * 15) + 5;
             const newProgress = Math.min(Math.round(prev + increment), 90);
 
-            // Update step based on progress
             if (newProgress < 30) {
               setCurrentStep('Analyzing your prompt...');
               setEstimatedTime(Math.max(25 - Math.floor(newProgress / 3), 5));
@@ -166,7 +160,11 @@ const StoryGenerator: React.FC<StoryGeneratorProps> = ({
         selectedVideoIds: selectedVideoIds
       });
 
-      clearInterval(progressInterval);
+      if (progressIntervalRef.current !== null) {
+        window.clearInterval(progressIntervalRef.current);
+        progressIntervalRef.current = null;
+      }
+
       setGenerationProgress(100);
       setCurrentStep(
         response.data?.story?.status === 'failed'
@@ -179,8 +177,7 @@ const StoryGenerator: React.FC<StoryGeneratorProps> = ({
         setPrompt('');
       }
 
-      // Refresh stories list after a short delay
-      setTimeout(() => {
+      completionTimeoutRef.current = window.setTimeout(() => {
         if (showStoriesList) {
           fetchStories();
         }
@@ -191,13 +188,20 @@ const StoryGenerator: React.FC<StoryGeneratorProps> = ({
           onStoryGenerated(response.data.story);
         }
       }, 800);
-    } catch (error: any) {
+    } catch (error: unknown) {
+      if (progressIntervalRef.current !== null) {
+        window.clearInterval(progressIntervalRef.current);
+        progressIntervalRef.current = null;
+      }
       console.error('Error generating story:', error);
       setIsGenerating(false);
       setGenerationProgress(0);
       setCurrentStep('');
       setEstimatedTime(0);
-      alert(error.response?.data?.error || 'Failed to generate story');
+      const message = axios.isAxiosError(error)
+        ? error.response?.data?.error || 'Failed to generate story'
+        : 'Failed to generate story';
+      alert(message);
     }
   };
 
@@ -227,8 +231,11 @@ const StoryGenerator: React.FC<StoryGeneratorProps> = ({
       if (!response.data?.success && response.data?.message) {
         alert(response.data.message);
       }
-    } catch (error: any) {
-      alert(error.response?.data?.error || 'Retry rendering failed');
+    } catch (error: unknown) {
+      const message = axios.isAxiosError(error)
+        ? error.response?.data?.error || 'Retry rendering failed'
+        : 'Retry rendering failed';
+      alert(message);
       await fetchStories();
     } finally {
       setRetryingStoryId(null);
@@ -262,7 +269,6 @@ const StoryGenerator: React.FC<StoryGeneratorProps> = ({
 
   return (
     <div className="space-y-4 md:space-y-8 px-4 sm:px-6 lg:px-8">
-      {/* Story Generator */}
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
@@ -279,11 +285,11 @@ const StoryGenerator: React.FC<StoryGeneratorProps> = ({
             </div>
           </div>
 
-          {/* Story Type Selection */}
           <div className="mb-6">
             <label className="block text-sm font-medium text-white/90 mb-3">Story Type</label>
             <div className="flex flex-col sm:flex-row space-y-3 sm:space-y-0 sm:space-x-4">
               <button
+                type="button"
                 onClick={() => setStoryType('text')}
                 className={`flex-1 p-3 sm:p-4 rounded-xl border transition-all duration-300 ${
                   storyType === 'text'
@@ -299,6 +305,7 @@ const StoryGenerator: React.FC<StoryGeneratorProps> = ({
               </button>
 
               <button
+                type="button"
                 onClick={() => setStoryType('video')}
                 className={`flex-1 p-3 sm:p-4 rounded-xl border transition-all duration-300 ${
                   storyType === 'video'
@@ -315,8 +322,6 @@ const StoryGenerator: React.FC<StoryGeneratorProps> = ({
             </div>
           </div>
 
-          {/* Prompt Input */}
-          {/* Generation Progress */}
           {isGenerating && (
             <motion.div
               initial={{ opacity: 0, y: 20 }}
@@ -345,7 +350,6 @@ const StoryGenerator: React.FC<StoryGeneratorProps> = ({
                 )}
               </div>
 
-              {/* Enhanced Progress Bar */}
               <div className="w-full bg-white/20 rounded-full h-4 mb-4 overflow-hidden">
                 <motion.div
                   className="bg-gradient-to-r from-blue-500 via-purple-500 to-blue-600 h-4 rounded-full relative"
@@ -388,13 +392,13 @@ const StoryGenerator: React.FC<StoryGeneratorProps> = ({
               </div>
             </div>
 
-            {/* Suggestions */}
             {suggestions.length > 0 && !isGenerating && (
               <div>
                 <p className="text-sm font-medium text-white mb-2">Quick Ideas:</p>
                 <div className="flex flex-wrap gap-2">
                   {suggestions.map((suggestion, index) => (
                     <motion.button
+                      type="button"
                       key={index}
                       onClick={() => setPrompt(suggestion)}
                       className="px-3 py-1 bg-blue-500/20 text-blue-200 text-sm rounded-full hover:bg-blue-500/30 transition-colors duration-200"
@@ -408,7 +412,6 @@ const StoryGenerator: React.FC<StoryGeneratorProps> = ({
               </div>
             )}
 
-            {/* Video Selection */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <label className="text-sm font-medium text-white">Video Selection</label>
@@ -434,6 +437,7 @@ const StoryGenerator: React.FC<StoryGeneratorProps> = ({
                 </div>
                 {selectedVideoIds.length > 0 && (
                   <button
+                    type="button"
                     onClick={() => setSelectedVideoIds([])}
                     className="text-xs text-blue-400 hover:text-blue-300 mt-1 transition-colors"
                   >
@@ -456,7 +460,6 @@ const StoryGenerator: React.FC<StoryGeneratorProps> = ({
         </div>
       </motion.div>
 
-      {/* Stories List (shown only when standalone; Dashboard displays stories in its own tab) */}
       {showStoriesList && (
       <div className="space-y-6">
         <div className="flex items-center justify-between">
@@ -603,7 +606,6 @@ const StoryGenerator: React.FC<StoryGeneratorProps> = ({
                     </div>
                   </div>
 
-                  {/* Story clips preview */}
                   {story.storyVideos && story.storyVideos.length > 0 && (
                     <div className="flex space-x-2 overflow-x-auto">
                       {story.storyVideos.slice(0, 4).map((clip, clipIndex) => (
@@ -641,7 +643,6 @@ const StoryGenerator: React.FC<StoryGeneratorProps> = ({
       </div>
       )}
 
-      {/* Video Selector Modal */}
       <VideoSelector
         isOpen={showVideoSelector}
         onClose={() => setShowVideoSelector(false)}
