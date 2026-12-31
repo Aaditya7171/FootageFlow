@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { useDropzone } from 'react-dropzone';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Upload, X, Video, AlertCircle, CheckCircle } from 'lucide-react';
@@ -9,6 +9,14 @@ interface VideoUploadProps {
   onClose?: () => void;
 }
 
+const formatFileSize = (bytes: number): string => {
+  if (bytes === 0) return '0 Bytes';
+  const k = 1024;
+  const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+};
+
 const VideoUpload: React.FC<VideoUploadProps> = ({ onUploadComplete, onClose }) => {
   const { uploadVideo, loading, uploadProgress } = useVideo();
   const [uploadStatus, setUploadStatus] = useState<'idle' | 'uploading' | 'success' | 'error'>('idle');
@@ -16,6 +24,15 @@ const VideoUpload: React.FC<VideoUploadProps> = ({ onUploadComplete, onClose }) 
   const [title, setTitle] = useState<string>('');
   const [description, setDescription] = useState<string>('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const resetTimeoutRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (resetTimeoutRef.current !== null) {
+        window.clearTimeout(resetTimeoutRef.current);
+      }
+    };
+  }, []);
 
   const onDrop = useCallback((acceptedFiles: File[]) => {
     const file = acceptedFiles[0];
@@ -23,10 +40,9 @@ const VideoUpload: React.FC<VideoUploadProps> = ({ onUploadComplete, onClose }) 
       setSelectedFile(file);
       setUploadStatus('idle');
       setErrorMessage('');
-      
-      // Auto-generate title from filename
+
       if (!title) {
-        const fileName = file.name.replace(/\.[^/.]+$/, ''); // Remove extension
+        const fileName = file.name.replace(/\.[^/.]+$/, '');
         setTitle(fileName);
       }
     }
@@ -38,7 +54,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({ onUploadComplete, onClose }) 
       'video/*': ['.mp4', '.mov', '.avi', '.mkv', '.webm']
     },
     maxFiles: 1,
-    maxSize: 100 * 1024 * 1024, // 100MB
+    maxSize: 100 * 1024 * 1024,
     onDropRejected: (fileRejections) => {
       const rejection = fileRejections[0];
       if (rejection.errors[0]?.code === 'file-too-large') {
@@ -58,23 +74,22 @@ const VideoUpload: React.FC<VideoUploadProps> = ({ onUploadComplete, onClose }) 
     try {
       setUploadStatus('uploading');
       setErrorMessage('');
-      
+
       const video = await uploadVideo(selectedFile, title, description);
-      
+
       setUploadStatus('success');
       setSelectedFile(null);
       setTitle('');
       setDescription('');
-      
+
       if (onUploadComplete) {
         onUploadComplete(video);
       }
-      
-      // Reset to idle after 3 seconds
-      setTimeout(() => setUploadStatus('idle'), 3000);
-    } catch (error: any) {
+
+      resetTimeoutRef.current = window.setTimeout(() => setUploadStatus('idle'), 3000);
+    } catch (error: unknown) {
       setUploadStatus('error');
-      setErrorMessage(error.message || 'Upload failed');
+      setErrorMessage(error instanceof Error ? error.message : 'Upload failed');
     }
   };
 
@@ -82,14 +97,6 @@ const VideoUpload: React.FC<VideoUploadProps> = ({ onUploadComplete, onClose }) 
     setSelectedFile(null);
     setUploadStatus('idle');
     setErrorMessage('');
-  };
-
-  const formatFileSize = (bytes: number): string => {
-    if (bytes === 0) return '0 Bytes';
-    const k = 1024;
-    const sizes = ['Bytes', 'KB', 'MB', 'GB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
   };
 
   return (
@@ -122,9 +129,10 @@ const VideoUpload: React.FC<VideoUploadProps> = ({ onUploadComplete, onClose }) 
             exit={{ opacity: 0, y: -20 }}
             className="p-8 rounded-2xl shadow-2xl backdrop-blur-md border bg-white/10 border-white/20 relative"
           >
-            {/* Close Button */}
             {onClose && (
               <button
+                type="button"
+                aria-label="Close upload modal"
                 onClick={onClose}
                 className="absolute top-4 right-4 p-2 rounded-lg hover:bg-white/10 transition-colors text-white/70 hover:text-white"
               >
@@ -132,7 +140,6 @@ const VideoUpload: React.FC<VideoUploadProps> = ({ onUploadComplete, onClose }) 
               </button>
             )}
 
-            {/* Upload Area */}
             <div
               {...getRootProps()}
               className={`border-2 border-dashed rounded-lg p-8 text-center cursor-pointer transition-all duration-200 ${
@@ -159,6 +166,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({ onUploadComplete, onClose }) 
                     </p>
                   </div>
                   <button
+                    type="button"
                     onClick={(e) => {
                       e.stopPropagation();
                       clearFile();
@@ -189,7 +197,6 @@ const VideoUpload: React.FC<VideoUploadProps> = ({ onUploadComplete, onClose }) 
               )}
             </div>
 
-            {/* Error Message */}
             {uploadStatus === 'error' && errorMessage && (
               <motion.div
                 initial={{ opacity: 0, y: 10 }}
@@ -201,7 +208,6 @@ const VideoUpload: React.FC<VideoUploadProps> = ({ onUploadComplete, onClose }) 
               </motion.div>
             )}
 
-            {/* Form Fields */}
             {selectedFile && uploadStatus !== 'uploading' && (
               <motion.div
                 initial={{ opacity: 0, y: 20 }}
@@ -235,6 +241,7 @@ const VideoUpload: React.FC<VideoUploadProps> = ({ onUploadComplete, onClose }) 
                 </div>
 
                 <motion.button
+                  type="button"
                   onClick={handleUpload}
                   disabled={!title.trim() || loading}
                   className="w-full py-3 px-6 bg-gradient-to-r from-blue-500 to-purple-500 text-white rounded-xl font-semibold hover:from-blue-600 hover:to-purple-600 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed hover:shadow-lg hover:shadow-blue-500/25"
@@ -246,7 +253,6 @@ const VideoUpload: React.FC<VideoUploadProps> = ({ onUploadComplete, onClose }) 
               </motion.div>
             )}
 
-            {/* Upload Progress */}
             {uploadStatus === 'uploading' && (
               <motion.div
                 initial={{ opacity: 0, y: 20 }}
@@ -270,7 +276,6 @@ const VideoUpload: React.FC<VideoUploadProps> = ({ onUploadComplete, onClose }) 
                   </p>
                 </div>
 
-                {/* Enhanced Progress Bar */}
                 <div className="w-full bg-white/20 rounded-full h-4 mb-4 overflow-hidden">
                   <motion.div
                     className="bg-gradient-to-r from-blue-500 via-purple-500 to-blue-600 h-4 rounded-full relative"

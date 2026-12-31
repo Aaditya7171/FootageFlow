@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   Play,
@@ -19,52 +19,76 @@ interface VideoCardProps {
   video: Video;
 }
 
+const formatDuration = (seconds?: number): string => {
+  if (!seconds) return '--:--';
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+};
+
+const formatDate = (dateString: string): string => {
+  const date = new Date(dateString);
+  return date.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+};
+
+const getStatusText = (transcriptionStatus: string, visionStatus: string): string => {
+  if (transcriptionStatus === 'completed' && visionStatus === 'completed') {
+    return 'Ready';
+  }
+  if (transcriptionStatus === 'processing' || visionStatus === 'processing') {
+    return 'Processing';
+  }
+  if (transcriptionStatus === 'failed' || visionStatus === 'failed') {
+    return 'Failed';
+  }
+  return 'Pending';
+};
+
+const getStatusColor = (statusLabel: string): string => {
+  switch (statusLabel) {
+    case 'Ready':
+      return 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/40';
+    case 'Processing':
+      return 'bg-amber-500/25 text-amber-200 border border-amber-400/40';
+    case 'Failed':
+      return 'bg-red-500/25 text-red-200 border border-red-400/40';
+    default:
+      return 'bg-black/60 text-white/85 border border-white/20';
+  }
+};
+
 const VideoCard: React.FC<VideoCardProps> = ({ video }) => {
   const navigate = useNavigate();
   const { deleteVideo } = useVideo();
   const [showMenu, setShowMenu] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
 
-  const formatDuration = (seconds?: number): string => {
-    if (!seconds) return '--:--';
-    const mins = Math.floor(seconds / 60);
-    const secs = Math.floor(seconds % 60);
-    return `${mins}:${secs.toString().padStart(2, '0')}`;
-  };
+  useEffect(() => {
+    if (!showMenu) return;
 
-  const formatDate = (dateString: string): string => {
-    const date = new Date(dateString);
-    return date.toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    });
-  };
+    const handleClickOutside = (event: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        setShowMenu(false);
+      }
+    };
 
-  const getStatusText = (transcriptionStatus: string, visionStatus: string): string => {
-    if (transcriptionStatus === 'completed' && visionStatus === 'completed') {
-      return 'Ready';
-    }
-    if (transcriptionStatus === 'processing' || visionStatus === 'processing') {
-      return 'Processing';
-    }
-    if (transcriptionStatus === 'failed' || visionStatus === 'failed') {
-      return 'Failed';
-    }
-    return 'Pending';
-  };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setShowMenu(false);
+      }
+    };
 
-  const getStatusColor = (statusLabel: string): string => {
-    switch (statusLabel) {
-      case 'Ready':
-        return 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/40';
-      case 'Processing':
-        return 'bg-amber-500/25 text-amber-200 border border-amber-400/40';
-      case 'Failed':
-        return 'bg-red-500/25 text-red-200 border border-red-400/40';
-      default:
-        return 'bg-black/60 text-white/85 border border-white/20';
-    }
-  };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [showMenu]);
 
   const handleCardClick = (e: React.MouseEvent) => {
     if ((e.target as HTMLElement).closest('.menu-button')) {
@@ -123,7 +147,6 @@ const VideoCard: React.FC<VideoCardProps> = ({ video }) => {
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25 }}
     >
-      {/* Thumbnail */}
       <div className="relative aspect-video bg-white/5 rounded-xl overflow-hidden mb-4 border border-white/10">
         {video.thumbnailUrl ? (
           <img
@@ -137,18 +160,17 @@ const VideoCard: React.FC<VideoCardProps> = ({ video }) => {
           </div>
         )}
 
-        {/* Play overlay */}
         <div className="absolute inset-0 bg-black/0 group-hover:bg-black/35 transition-all duration-300 flex items-center justify-center">
           <div className="w-14 h-14 bg-white/90 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all duration-300 shadow-lg">
             <Play className="w-6 h-6 text-slate-900 ml-0.5" />
           </div>
         </div>
 
-        {/* Menu Button */}
-        <div className="absolute top-2.5 right-2.5 menu-button">
+        <div ref={menuRef} className="absolute top-2.5 right-2.5 menu-button">
           <div className="relative">
             <button
               type="button"
+              aria-expanded={showMenu}
               onClick={(e) => {
                 e.stopPropagation();
                 setShowMenu(!showMenu);
@@ -174,14 +196,12 @@ const VideoCard: React.FC<VideoCardProps> = ({ video }) => {
           </div>
         </div>
 
-        {/* Duration badge */}
         {video.duration && (
           <div className="absolute bottom-2 right-2 bg-black/75 text-white font-mono text-xs px-2 py-0.5 rounded-md border border-white/10">
             {formatDuration(video.duration)}
           </div>
         )}
 
-        {/* Status badge */}
         <div
           className={`absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-xs font-medium backdrop-blur-md ${getStatusColor(
             statusLabel
@@ -191,7 +211,6 @@ const VideoCard: React.FC<VideoCardProps> = ({ video }) => {
         </div>
       </div>
 
-      {/* Content */}
       <div className="space-y-3 flex-1 flex flex-col">
         <h3 className="font-semibold text-white line-clamp-2 leading-snug">
           {video.title}
@@ -201,7 +220,6 @@ const VideoCard: React.FC<VideoCardProps> = ({ video }) => {
           <p className="text-sm text-white/70 line-clamp-2">{video.description}</p>
         )}
 
-        {/* Tags */}
         {video.tags && video.tags.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {video.tags.slice(0, 3).map((tag) => (
@@ -221,13 +239,11 @@ const VideoCard: React.FC<VideoCardProps> = ({ video }) => {
           </div>
         )}
 
-        {/* Transcription Status */}
         <div className="flex items-center space-x-2 text-xs text-white/75 pt-1 mt-auto">
           {getTranscriptionStatusIcon()}
           <span>{getTranscriptionStatusText()}</span>
         </div>
 
-        {/* Footer */}
         <div className="flex items-center justify-between text-xs text-white/65 pt-3 border-t border-white/10">
           <div className="flex items-center space-x-1.5">
             <Clock className="w-3.5 h-3.5" />

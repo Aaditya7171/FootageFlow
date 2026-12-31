@@ -11,6 +11,17 @@ interface VideoSelectorProps {
   selectedVideoIds: string[];
 }
 
+const formatDuration = (duration?: number) => {
+  if (!duration) return 'Unknown';
+  const minutes = Math.floor(duration / 60);
+  const seconds = Math.floor(duration % 60);
+  return `${minutes}:${seconds.toString().padStart(2, '0')}`;
+};
+
+const formatDate = (dateString: string) => {
+  return new Date(dateString).toLocaleDateString();
+};
+
 const VideoSelector: React.FC<VideoSelectorProps> = ({
   isOpen,
   onClose,
@@ -20,25 +31,29 @@ const VideoSelector: React.FC<VideoSelectorProps> = ({
   const { videos, loading } = useVideo();
   const [localSelectedIds, setLocalSelectedIds] = useState<string[]>(selectedVideoIds);
 
-  // Filter only processed videos
-  const processedVideos = videos.filter(video => 
+  const processedVideos = videos.filter(video =>
     video.transcriptionStatus === 'completed' && video.visionStatus === 'completed'
   );
 
   useEffect(() => {
-    setLocalSelectedIds(selectedVideoIds);
-  }, [selectedVideoIds]);
+    if (isOpen) {
+      setLocalSelectedIds(selectedVideoIds);
+    }
+  }, [selectedVideoIds, isOpen]);
 
   const handleVideoToggle = (videoId: string) => {
-    setLocalSelectedIds(prev => 
-      prev.includes(videoId) 
+    setLocalSelectedIds(prev =>
+      prev.includes(videoId)
         ? prev.filter(id => id !== videoId)
         : [...prev, videoId]
     );
   };
 
+  const allSelected =
+    processedVideos.length > 0 && localSelectedIds.length === processedVideos.length;
+
   const handleSelectAll = () => {
-    if (localSelectedIds.length === processedVideos.length) {
+    if (allSelected) {
       setLocalSelectedIds([]);
     } else {
       setLocalSelectedIds(processedVideos.map(video => video.id));
@@ -50,22 +65,12 @@ const VideoSelector: React.FC<VideoSelectorProps> = ({
     onClose();
   };
 
-  const formatDuration = (duration?: number) => {
-    if (!duration) return 'Unknown';
-    const minutes = Math.floor(duration / 60);
-    const seconds = Math.floor(duration % 60);
-    return `${minutes}:${seconds.toString().padStart(2, '0')}`;
-  };
-
-  const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString();
-  };
-
-  if (!isOpen) return null;
-
   return (
     <AnimatePresence>
+      {isOpen && (
       <motion.div
+        role="dialog"
+        aria-modal="true"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
@@ -79,7 +84,6 @@ const VideoSelector: React.FC<VideoSelectorProps> = ({
           className="bg-black/20 backdrop-blur-xl border border-white/10 rounded-2xl p-6 max-w-4xl w-full max-h-[80vh] overflow-hidden"
           onClick={(e) => e.stopPropagation()}
         >
-          {/* Header */}
           <div className="flex items-center justify-between mb-6">
             <div>
               <h2 className="text-2xl font-semibold text-white">Select Videos for Story</h2>
@@ -88,6 +92,8 @@ const VideoSelector: React.FC<VideoSelectorProps> = ({
               </p>
             </div>
             <button
+              type="button"
+              aria-label="Close video selector"
               onClick={onClose}
               className="p-2 rounded-lg hover:bg-white/10 transition-colors text-white/70 hover:text-white"
             >
@@ -95,25 +101,26 @@ const VideoSelector: React.FC<VideoSelectorProps> = ({
             </button>
           </div>
 
-          {/* Controls */}
           <div className="flex items-center justify-between mb-4">
             <div className="text-sm text-white/70">
               {processedVideos.length} processed videos available
             </div>
             <div className="flex items-center space-x-3">
-              <button
-                onClick={handleSelectAll}
-                className="text-sm text-blue-400 hover:text-blue-300 transition-colors"
-              >
-                {localSelectedIds.length === processedVideos.length ? 'Deselect All' : 'Select All'}
-              </button>
+              {processedVideos.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleSelectAll}
+                  className="text-sm text-blue-400 hover:text-blue-300 transition-colors"
+                >
+                  {allSelected ? 'Deselect All' : 'Select All'}
+                </button>
+              )}
               <div className="text-sm text-white/70">
                 {localSelectedIds.length} selected
               </div>
             </div>
           </div>
 
-          {/* Video List */}
           <div className="overflow-y-auto max-h-96 space-y-3 mb-6">
             {loading ? (
               <div className="flex items-center justify-center py-8">
@@ -140,7 +147,6 @@ const VideoSelector: React.FC<VideoSelectorProps> = ({
                   onClick={() => handleVideoToggle(video.id)}
                 >
                   <div className="flex items-center space-x-4">
-                    {/* Selection Checkbox */}
                     <div className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center transition-all ${
                       localSelectedIds.includes(video.id)
                         ? 'bg-blue-500 border-blue-500'
@@ -151,11 +157,10 @@ const VideoSelector: React.FC<VideoSelectorProps> = ({
                       )}
                     </div>
 
-                    {/* Thumbnail */}
                     <div className="w-16 h-12 bg-white/10 rounded-lg flex items-center justify-center overflow-hidden">
                       {video.thumbnailUrl ? (
-                        <img 
-                          src={video.thumbnailUrl} 
+                        <img
+                          src={video.thumbnailUrl}
                           alt={video.title}
                           className="w-full h-full object-cover"
                         />
@@ -164,7 +169,6 @@ const VideoSelector: React.FC<VideoSelectorProps> = ({
                       )}
                     </div>
 
-                    {/* Video Info */}
                     <div className="flex-1 min-w-0">
                       <h3 className="text-white font-medium truncate">{video.title}</h3>
                       <div className="flex items-center space-x-4 mt-1">
@@ -178,8 +182,7 @@ const VideoSelector: React.FC<VideoSelectorProps> = ({
                         </div>
                         <span className="text-white/50 text-sm">{formatDate(video.uploadDate)}</span>
                       </div>
-                      
-                      {/* Tags */}
+
                       {video.tags && video.tags.length > 0 && (
                         <div className="flex items-center space-x-2 mt-2">
                           <Tag className="w-3 h-3 text-white/50" />
@@ -207,10 +210,9 @@ const VideoSelector: React.FC<VideoSelectorProps> = ({
             )}
           </div>
 
-          {/* Footer */}
           <div className="flex items-center justify-between pt-4 border-t border-white/10">
             <div className="text-sm text-white/70">
-              {localSelectedIds.length === 0 
+              {localSelectedIds.length === 0
                 ? 'Select videos or leave empty to use all processed videos'
                 : `${localSelectedIds.length} video${localSelectedIds.length === 1 ? '' : 's'} selected`
               }
@@ -233,6 +235,7 @@ const VideoSelector: React.FC<VideoSelectorProps> = ({
           </div>
         </motion.div>
       </motion.div>
+      )}
     </AnimatePresence>
   );
 };
