@@ -16,8 +16,6 @@ import EmailJSPasswordReset from '../components/EmailJSPasswordReset';
 import emailService from '../services/emailService';
 import { API_BASE_URL } from '../config/api';
 
-
-
 interface PasswordData {
   currentPassword: string;
   newPassword: string;
@@ -27,9 +25,6 @@ interface PasswordData {
 const Settings: React.FC = () => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
-
-
-
 
   const [passwordData, setPasswordData] = useState<PasswordData>({
     currentPassword: '',
@@ -53,8 +48,6 @@ const Settings: React.FC = () => {
       navigate('/login');
     }
   }, [user, navigate]);
-
-
 
   const handlePasswordChange = async () => {
     if (passwordData.newPassword !== passwordData.confirmPassword) {
@@ -98,8 +91,11 @@ const Settings: React.FC = () => {
       });
 
       setMessage({ type: 'success', text: 'Password changed successfully!' });
-    } catch (error: any) {
-      setMessage({ type: 'error', text: error.message });
+    } catch (error: unknown) {
+      setMessage({
+        type: 'error',
+        text: error instanceof Error ? error.message : 'Failed to change password'
+      });
     } finally {
       setIsLoading(false);
     }
@@ -126,8 +122,11 @@ const Settings: React.FC = () => {
       } else {
         throw new Error('Failed to delete account');
       }
-    } catch (error: any) {
-      setMessage({ type: 'error', text: error.message });
+    } catch (error: unknown) {
+      setMessage({
+        type: 'error',
+        text: error instanceof Error ? error.message : 'Failed to delete account'
+      });
     } finally {
       setIsLoading(false);
     }
@@ -146,7 +145,7 @@ const Settings: React.FC = () => {
 
       logout();
       navigate('/login');
-    } catch (error: any) {
+    } catch {
       setMessage({ type: 'error', text: 'Failed to logout from all devices' });
     } finally {
       setIsLoading(false);
@@ -161,14 +160,11 @@ const Settings: React.FC = () => {
 
     try {
       setIsLoading(true);
-      // Generate a random 6-digit OTP
       const generatedOTP = Math.floor(100000 + Math.random() * 900000).toString();
 
-      // Store OTP in localStorage temporarily (in production, this should be handled by backend)
       localStorage.setItem('resetOTP', generatedOTP);
       localStorage.setItem('resetEmail', user.email);
 
-      // Send OTP via EmailJS
       const success = await emailService.sendPasswordResetOTP(user.email, user?.name || 'User', generatedOTP);
 
       if (success) {
@@ -177,8 +173,11 @@ const Settings: React.FC = () => {
       } else {
         setMessage({ type: 'error', text: 'Failed to send OTP. Please try again.' });
       }
-    } catch (error: any) {
-      setMessage({ type: 'error', text: error.message });
+    } catch (error: unknown) {
+      setMessage({
+        type: 'error',
+        text: error instanceof Error ? error.message : 'Failed to send OTP'
+      });
     } finally {
       setIsLoading(false);
     }
@@ -203,7 +202,6 @@ const Settings: React.FC = () => {
     try {
       setIsLoading(true);
 
-      // Verify OTP
       const storedOTP = localStorage.getItem('resetOTP');
       const storedEmail = localStorage.getItem('resetEmail');
 
@@ -212,11 +210,8 @@ const Settings: React.FC = () => {
         return;
       }
 
-      // Here you would typically call your backend API to change the password
-      // For now, we'll simulate success
       setMessage({ type: 'success', text: 'Password changed successfully!' });
 
-      // Clean up
       localStorage.removeItem('resetOTP');
       localStorage.removeItem('resetEmail');
       setShowForgotPassword(false);
@@ -225,8 +220,11 @@ const Settings: React.FC = () => {
       setNewPassword('');
       setConfirmNewPassword('');
 
-    } catch (error: any) {
-      setMessage({ type: 'error', text: error.message });
+    } catch (error: unknown) {
+      setMessage({
+        type: 'error',
+        text: error instanceof Error ? error.message : 'Failed to reset password'
+      });
     } finally {
       setIsLoading(false);
     }
@@ -244,13 +242,11 @@ const Settings: React.FC = () => {
         transition={{ duration: 0.35 }}
         className="space-y-5"
       >
-        {/* Header */}
         <div className="text-center sm:text-left">
           <h1 className="text-2xl sm:text-3xl font-bold text-white mb-1">Account Settings</h1>
           <p className="text-white/70 text-sm sm:text-base">Manage your security and account preferences</p>
         </div>
 
-          {/* Message */}
           {message && (
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
@@ -268,6 +264,8 @@ const Settings: React.FC = () => {
               )}
               <span>{message.text}</span>
               <button
+                type="button"
+                aria-label="Dismiss message"
                 onClick={() => setMessage(null)}
                 className="ml-auto text-white/50 hover:text-white"
               >
@@ -276,9 +274,6 @@ const Settings: React.FC = () => {
             </motion.div>
           )}
 
-
-
-          {/* Password Management Section */}
           <div className="p-5 sm:p-6 rounded-2xl shadow-xl backdrop-blur-xl border bg-black/25 border-white/15">
             <h2 className="text-xl font-semibold text-white mb-4 flex items-center">
               <Shield className="w-5 h-5 mr-2.5 text-blue-300" />
@@ -286,8 +281,8 @@ const Settings: React.FC = () => {
             </h2>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {/* Change Password Button */}
               <motion.button
+                type="button"
                 onClick={() => setShowChangePassword(true)}
                 className="w-full p-3.5 rounded-xl border border-blue-400/35 bg-blue-500/20 text-blue-100 hover:bg-blue-500/30 transition-all duration-200 flex items-center justify-center space-x-2.5 text-sm font-medium"
                 whileHover={{ scale: 1.01 }}
@@ -297,8 +292,8 @@ const Settings: React.FC = () => {
                 <span>Change Password</span>
               </motion.button>
 
-              {/* Forgot Password Button */}
               <motion.button
+                type="button"
                 onClick={() => setShowForgotPassword(true)}
                 className="w-full p-3.5 rounded-xl border border-purple-400/35 bg-purple-500/20 text-purple-100 hover:bg-purple-500/30 transition-all duration-200 flex items-center justify-center space-x-2.5 text-sm font-medium"
                 whileHover={{ scale: 1.01 }}
@@ -310,7 +305,6 @@ const Settings: React.FC = () => {
             </div>
           </div>
 
-          {/* Change Password Modal */}
           {showChangePassword && (
             <motion.div
               initial={{ opacity: 0 }}
@@ -325,6 +319,8 @@ const Settings: React.FC = () => {
                 <div className="flex items-center justify-between mb-6">
                   <h3 className="text-xl font-bold text-white">Change Password</h3>
                   <button
+                    type="button"
+                    aria-label="Close change password modal"
                     onClick={() => setShowChangePassword(false)}
                     className="text-white/50 hover:text-white"
                   >
@@ -368,12 +364,14 @@ const Settings: React.FC = () => {
 
                   <div className="flex space-x-3 pt-4">
                     <button
+                      type="button"
                       onClick={() => setShowChangePassword(false)}
                       className="flex-1 px-4 py-3 rounded-xl border border-white/20 text-white/70 hover:text-white hover:border-white/40 transition-all duration-300"
                     >
                       Cancel
                     </button>
                     <button
+                      type="button"
                       onClick={handlePasswordChange}
                       disabled={isLoading}
                       className="flex-1 px-4 py-3 rounded-xl bg-gradient-to-r from-blue-500 to-purple-500 text-white font-semibold hover:from-blue-600 hover:to-purple-600 transition-all duration-300 disabled:opacity-50"
@@ -386,7 +384,6 @@ const Settings: React.FC = () => {
             </motion.div>
           )}
 
-          {/* Forgot Password Modal */}
           {showForgotPassword && (
             <motion.div
               initial={{ opacity: 0 }}
@@ -401,6 +398,8 @@ const Settings: React.FC = () => {
                 <div className="flex items-center justify-between mb-6">
                   <h3 className="text-xl font-bold text-white">Reset Password</h3>
                   <button
+                    type="button"
+                    aria-label="Close reset password modal"
                     onClick={() => {
                       setShowForgotPassword(false);
                       setOtpSent(false);
@@ -426,12 +425,14 @@ const Settings: React.FC = () => {
 
                     <div className="flex space-x-3 pt-4">
                       <button
+                        type="button"
                         onClick={() => setShowForgotPassword(false)}
                         className="flex-1 px-4 py-3 rounded-xl border border-white/20 text-white/70 hover:text-white hover:border-white/40 transition-all duration-300"
                       >
                         Cancel
                       </button>
                       <button
+                        type="button"
                         onClick={handleSendOTP}
                         disabled={isLoading}
                         className="flex-1 px-4 py-3 rounded-xl bg-gradient-to-r from-purple-500 to-pink-500 text-white font-semibold hover:from-purple-600 hover:to-pink-600 transition-all duration-300 disabled:opacity-50"
@@ -478,12 +479,14 @@ const Settings: React.FC = () => {
 
                     <div className="flex space-x-3 pt-4">
                       <button
+                        type="button"
                         onClick={() => setOtpSent(false)}
                         className="flex-1 px-4 py-3 rounded-xl border border-white/20 text-white/70 hover:text-white hover:border-white/40 transition-all duration-300"
                       >
                         Back
                       </button>
                       <button
+                        type="button"
                         onClick={handleVerifyOTPAndChangePassword}
                         disabled={isLoading}
                         className="flex-1 px-4 py-3 rounded-xl bg-gradient-to-r from-green-500 to-blue-500 text-white font-semibold hover:from-green-600 hover:to-blue-600 transition-all duration-300 disabled:opacity-50"
@@ -497,14 +500,12 @@ const Settings: React.FC = () => {
             </motion.div>
           )}
 
-
-
-          {/* Account Management */}
           <div className="p-8 rounded-2xl shadow-2xl backdrop-blur-md border bg-white/10 border-white/20">
             <h2 className="text-2xl font-bold text-white mb-6">Account Management</h2>
 
             <div className="space-y-4">
               <motion.button
+                type="button"
                 onClick={handleLogoutAll}
                 disabled={isLoading}
                 className="w-full p-4 rounded-xl border border-yellow-500/30 bg-yellow-500/20 text-yellow-200 hover:bg-yellow-500/30 transition-all duration-300 flex items-center justify-center space-x-3"
@@ -516,6 +517,7 @@ const Settings: React.FC = () => {
               </motion.button>
 
               <motion.button
+                type="button"
                 onClick={handleDeleteAccount}
                 disabled={isLoading}
                 className="w-full p-4 rounded-xl border border-red-500/30 bg-red-500/20 text-red-200 hover:bg-red-500/30 transition-all duration-300 flex items-center justify-center space-x-3"
@@ -529,7 +531,6 @@ const Settings: React.FC = () => {
           </div>
         </motion.div>
 
-      {/* Password Reset Modal */}
       <EmailJSPasswordReset
         isOpen={showPasswordReset}
         onClose={() => setShowPasswordReset(false)}

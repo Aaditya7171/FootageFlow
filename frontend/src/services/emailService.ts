@@ -1,6 +1,5 @@
 import emailjs from '@emailjs/browser';
 
-// Public-only browser EmailJS configuration (never put private keys in frontend code)
 const EMAILJS_CONFIG = {
   serviceId: import.meta.env.VITE_EMAILJS_SERVICE_ID || '',
   publicKey: import.meta.env.VITE_EMAILJS_PUBLIC_KEY || '',
@@ -21,7 +20,7 @@ interface EmailTemplateParams {
   to_email?: string;
   to_name?: string;
   from_name: string;
-  [key: string]: any;
+  [key: string]: unknown;
 }
 
 class EmailService {
@@ -49,7 +48,7 @@ class EmailService {
       await emailjs.send(this.serviceId, EMAILJS_CONFIG.templates.otp, templateParams);
       return true;
     } catch (error) {
-      console.error('❌ Failed to send password reset OTP:', error);
+      console.error('Failed to send password reset OTP:', error);
       return false;
     }
   }
@@ -70,7 +69,7 @@ class EmailService {
       await emailjs.send(this.serviceId, EMAILJS_CONFIG.templates.welcome, templateParams);
       return true;
     } catch (error) {
-      console.error('❌ Failed to send welcome email:', error);
+      console.error('Failed to send welcome email:', error);
       return false;
     }
   }
@@ -95,7 +94,7 @@ class EmailService {
       await emailjs.send(this.serviceId, EMAILJS_CONFIG.templates.feedback, templateParams);
       return true;
     } catch (error) {
-      console.error('❌ Failed to send feedback:', error);
+      console.error('Failed to send feedback:', error);
       return false;
     }
   }

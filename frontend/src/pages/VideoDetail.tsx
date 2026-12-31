@@ -26,6 +26,39 @@ import {
 } from '../components/MultilingualTranscript';
 import type { Video, Tag } from '../contexts/VideoContext';
 
+const formatDate = (dateString: string): string => {
+  const date = new Date(dateString);
+  return date.toLocaleDateString('en-US', {
+    weekday: 'short',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
+};
+
+const formatDuration = (seconds?: number): string => {
+  if (!seconds) return '--:--';
+  return formatTranscriptTime(seconds);
+};
+
+const groupTagsByType = (tags: Tag[] | undefined) => {
+  if (!tags || !Array.isArray(tags)) return {};
+  return tags.reduce((acc, tag) => {
+    if (!acc[tag.type]) {
+      acc[tag.type] = [];
+    }
+    acc[tag.type].push(tag);
+    return acc;
+  }, {} as Record<string, Tag[]>);
+};
+
+const statusBadgeClass = (status: string) => {
+  if (status === 'completed') return 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/35';
+  if (status === 'processing') return 'bg-amber-500/20 text-amber-200 border border-amber-400/35';
+  if (status === 'failed') return 'bg-red-500/20 text-red-200 border border-red-400/35';
+  return 'bg-white/10 text-white/80 border border-white/20';
+};
+
 const VideoDetail: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
@@ -41,6 +74,15 @@ const VideoDetail: React.FC = () => {
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hasSeekedRef = useRef(false);
+  const copyTimeoutRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimeoutRef.current !== null) {
+        window.clearTimeout(copyTimeoutRef.current);
+      }
+    };
+  }, []);
 
   const seekVideoTo = (seconds: number, autoplay = true) => {
     const el = videoRef.current;
@@ -88,9 +130,9 @@ const VideoDetail: React.FC = () => {
         };
 
         setVideo(safeVideo);
-      } catch (err: any) {
+      } catch (err: unknown) {
         console.error('Error fetching video:', err);
-        setError(err.message || 'Failed to load video');
+        setError(err instanceof Error ? err.message : 'Failed to load video');
       } finally {
         setLoading(false);
       }
@@ -99,7 +141,6 @@ const VideoDetail: React.FC = () => {
     fetchVideo();
   }, [id, getVideo]);
 
-  // Reuse already-fetched transcript data (no duplicate API call)
   const transcriptions: Record<string, TranscriptionData> = useMemo(() => {
     const raw = video?.transcript?.transcriptions;
     return raw && typeof raw === 'object' ? raw : {};
@@ -129,7 +170,10 @@ const VideoDetail: React.FC = () => {
     try {
       await navigator.clipboard.writeText(fullTranscriptText);
       setCopySuccess(true);
-      setTimeout(() => setCopySuccess(false), 2000);
+      if (copyTimeoutRef.current !== null) {
+        window.clearTimeout(copyTimeoutRef.current);
+      }
+      copyTimeoutRef.current = window.setTimeout(() => setCopySuccess(false), 2000);
     } catch (err) {
       console.error('Failed to copy transcript:', err);
     }
@@ -149,42 +193,10 @@ const VideoDetail: React.FC = () => {
     try {
       await deleteVideo(video.id);
       navigate('/dashboard');
-    } catch (err: any) {
-      alert('Failed to delete video: ' + err.message);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Unknown error';
+      alert('Failed to delete video: ' + message);
     }
-  };
-
-  const formatDate = (dateString: string): string => {
-    const date = new Date(dateString);
-    return date.toLocaleDateString('en-US', {
-      weekday: 'short',
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-    });
-  };
-
-  const formatDuration = (seconds?: number): string => {
-    if (!seconds) return '--:--';
-    return formatTranscriptTime(seconds);
-  };
-
-  const groupTagsByType = (tags: Tag[] | undefined) => {
-    if (!tags || !Array.isArray(tags)) return {};
-    return tags.reduce((acc, tag) => {
-      if (!acc[tag.type]) {
-        acc[tag.type] = [];
-      }
-      acc[tag.type].push(tag);
-      return acc;
-    }, {} as Record<string, Tag[]>);
-  };
-
-  const statusBadgeClass = (status: string) => {
-    if (status === 'completed') return 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/35';
-    if (status === 'processing') return 'bg-amber-500/20 text-amber-200 border border-amber-400/35';
-    if (status === 'failed') return 'bg-red-500/20 text-red-200 border border-red-400/35';
-    return 'bg-white/10 text-white/80 border border-white/20';
   };
 
   if (loading) {
@@ -200,6 +212,7 @@ const VideoDetail: React.FC = () => {
       <div className="bg-white/5 backdrop-blur-md border border-white/15 rounded-2xl text-center py-12 px-6 max-w-lg mx-auto">
         <p className="text-red-200 mb-5">{error || 'Video not found'}</p>
         <button
+          type="button"
           onClick={() => navigate('/dashboard')}
           className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-500 to-purple-500 text-white font-semibold hover:from-blue-600 hover:to-purple-600 transition-all"
         >
@@ -214,7 +227,6 @@ const VideoDetail: React.FC = () => {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-10">
-      {/* Header */}
       <motion.div
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
@@ -268,13 +280,11 @@ const VideoDetail: React.FC = () => {
       </motion.div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Main column: Player + Transcript Preview */}
         <motion.div
           initial={{ opacity: 0, x: -16 }}
           animate={{ opacity: 1, x: 0 }}
           className="lg:col-span-2 space-y-6"
         >
-          {/* Video Player Card */}
           <div className="bg-white/5 backdrop-blur-md border border-white/15 rounded-2xl p-4 sm:p-6 space-y-4">
             <div className="aspect-video bg-black rounded-xl overflow-hidden border border-white/10">
               <video
@@ -315,7 +325,6 @@ const VideoDetail: React.FC = () => {
             </div>
           </div>
 
-          {/* Transcript Preview Card */}
           <motion.div
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
@@ -400,7 +409,6 @@ const VideoDetail: React.FC = () => {
                   )}
                 </div>
 
-                {/* Subtle bottom fade when more transcript exists */}
                 {(allSegments.length > previewSegments.length ||
                   (previewSegments.length === 0 && fullTranscriptText.length > 260)) && (
                   <div className="pointer-events-none h-10 -mt-10 relative bg-gradient-to-t from-slate-950/75 to-transparent rounded-b-xl" />
@@ -469,13 +477,11 @@ const VideoDetail: React.FC = () => {
           </motion.div>
         </motion.div>
 
-        {/* Sidebar */}
         <motion.div
           initial={{ opacity: 0, x: 16 }}
           animate={{ opacity: 1, x: 0 }}
           className="space-y-6"
         >
-          {/* Processing Status */}
           <div className="bg-white/5 backdrop-blur-md border border-white/15 rounded-2xl p-5">
             <h3 className="font-semibold text-white mb-4">Processing Status</h3>
             <div className="space-y-3">
@@ -494,7 +500,6 @@ const VideoDetail: React.FC = () => {
             </div>
           </div>
 
-          {/* Clickable AI Tags */}
           {video.tags.length > 0 && (
             <div className="bg-white/5 backdrop-blur-md border border-white/15 rounded-2xl p-5">
               <h3 className="font-semibold text-white mb-4 flex items-center gap-2">
@@ -547,7 +552,6 @@ const VideoDetail: React.FC = () => {
             </div>
           )}
 
-          {/* Video Info */}
           <div className="bg-white/5 backdrop-blur-md border border-white/15 rounded-2xl p-5">
             <h3 className="font-semibold text-white mb-4">Video Information</h3>
             <div className="space-y-2.5 text-sm">

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ArrowLeft, Video, Languages, Share2, Clock, Play } from 'lucide-react';
@@ -27,6 +27,15 @@ interface VideoData {
   } | null;
 }
 
+const formatDate = (dateString: string): string => {
+  const date = new Date(dateString);
+  return date.toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
+};
+
 const VideoTranscript: React.FC = () => {
   const { videoId } = useParams<{ videoId: string }>();
   const navigate = useNavigate();
@@ -39,14 +48,8 @@ const VideoTranscript: React.FC = () => {
   const [currentTime, setCurrentTime] = useState(0);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
-  useEffect(() => {
-    if (videoId) {
-      fetchVideoData();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [videoId]);
-
-  const fetchVideoData = async () => {
+  const fetchVideoData = useCallback(async () => {
+    if (!videoId) return;
     try {
       setLoading(true);
       setError(null);
@@ -61,13 +64,20 @@ const VideoTranscript: React.FC = () => {
       } else {
         setError(response.data.error || 'Failed to fetch video data');
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Error fetching video data:', err);
-      setError(err.response?.data?.error || 'Failed to fetch video data');
+      const message = axios.isAxiosError(err)
+        ? err.response?.data?.error || 'Failed to fetch video data'
+        : 'Failed to fetch video data';
+      setError(message);
     } finally {
       setLoading(false);
     }
-  };
+  }, [videoId]);
+
+  useEffect(() => {
+    fetchVideoData();
+  }, [fetchVideoData]);
 
   const handleSeek = (seconds: number) => {
     const el = videoRef.current;
@@ -81,15 +91,6 @@ const VideoTranscript: React.FC = () => {
     el.play().catch(() => {});
   };
 
-  const formatDate = (dateString: string): string => {
-    const date = new Date(dateString);
-    return date.toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-    });
-  };
-
   const handleShare = async () => {
     if (navigator.share) {
       try {
@@ -99,7 +100,7 @@ const VideoTranscript: React.FC = () => {
           url: window.location.href,
         });
       } catch {
-        // User cancelled share
+        return;
       }
     } else {
       try {
@@ -137,7 +138,6 @@ const VideoTranscript: React.FC = () => {
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pb-10 space-y-6">
-      {/* Header */}
       <motion.div
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
@@ -182,7 +182,6 @@ const VideoTranscript: React.FC = () => {
         </div>
       </motion.div>
 
-      {/* Video Player + Metadata */}
       <motion.div
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
@@ -226,7 +225,6 @@ const VideoTranscript: React.FC = () => {
         </div>
       </motion.div>
 
-      {/* Transcript Section */}
       <motion.div
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
