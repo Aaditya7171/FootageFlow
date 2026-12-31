@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { motion } from 'framer-motion';
 
 interface AuroraBackgroundProps {
@@ -8,6 +8,19 @@ interface AuroraBackgroundProps {
 
 const AuroraBackground: React.FC<AuroraBackgroundProps> = ({ children, className = '' }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  const particles = useMemo(
+    () =>
+      Array.from({ length: 20 }, (_, id) => ({
+        id,
+        initialX: Math.random() * window.innerWidth,
+        initialY: Math.random() * window.innerHeight,
+        targetX: Math.random() * window.innerWidth,
+        targetY: Math.random() * window.innerHeight,
+        duration: Math.random() * 20 + 10,
+      })),
+    []
+  );
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -34,11 +47,9 @@ const AuroraBackground: React.FC<AuroraBackgroundProps> = ({ children, className
 
     const animate = () => {
       time += 0.005;
-      
-      // Clear canvas
+
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      
-      // Create multiple aurora layers
+
       const layers = [
         {
           x: canvas.width * 0.2 + Math.sin(time * 0.8) * 200,
@@ -72,22 +83,20 @@ const AuroraBackground: React.FC<AuroraBackgroundProps> = ({ children, className
         }
       ];
 
-      // Draw aurora layers
       layers.forEach(layer => {
         const gradient = createGradient(layer.x, layer.y, layer.radius, layer.colors);
         ctx.fillStyle = gradient;
         ctx.fillRect(0, 0, canvas.width, canvas.height);
       });
 
-      // Add subtle noise texture
       const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
       const data = imageData.data;
-      
+
       for (let i = 0; i < data.length; i += 4) {
         const noise = (Math.random() - 0.5) * 8;
-        data[i] += noise;     // Red
-        data[i + 1] += noise; // Green
-        data[i + 2] += noise; // Blue
+        data[i] += noise;
+        data[i + 1] += noise;
+        data[i + 2] += noise;
       }
       
       ctx.putImageData(imageData, 0, 0);
@@ -108,32 +117,23 @@ const AuroraBackground: React.FC<AuroraBackgroundProps> = ({ children, className
 
   return (
     <div className={`relative min-h-screen overflow-hidden ${className}`}>
-      {/* Aurora Canvas */}
       <canvas
         ref={canvasRef}
         className="fixed inset-0 w-full h-full pointer-events-none z-0"
         style={{ mixBlendMode: 'screen' }}
       />
-      
-      {/* Gradient Overlay */}
+
       <div className="fixed inset-0 bg-gradient-to-br from-neutral-900/20 via-transparent to-neutral-900/30 pointer-events-none z-10" />
-      
-      {/* Animated Particles */}
+
       <div className="fixed inset-0 pointer-events-none z-10">
-        {[...Array(20)].map((_, i) => (
+        {particles.map(particle => (
           <motion.div
-            key={i}
+            key={particle.id}
             className="absolute w-1 h-1 bg-white/20 rounded-full"
-            initial={{
-              x: Math.random() * window.innerWidth,
-              y: Math.random() * window.innerHeight,
-            }}
-            animate={{
-              x: Math.random() * window.innerWidth,
-              y: Math.random() * window.innerHeight,
-            }}
+            initial={{ x: particle.initialX, y: particle.initialY }}
+            animate={{ x: particle.targetX, y: particle.targetY }}
             transition={{
-              duration: Math.random() * 20 + 10,
+              duration: particle.duration,
               repeat: Infinity,
               repeatType: 'reverse',
               ease: 'linear',
@@ -142,7 +142,6 @@ const AuroraBackground: React.FC<AuroraBackgroundProps> = ({ children, className
         ))}
       </div>
 
-      {/* Content */}
       <div className="relative z-20">
         {children}
       </div>

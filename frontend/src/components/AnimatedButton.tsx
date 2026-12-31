@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 
 interface AnimatedButtonProps {
@@ -27,6 +27,15 @@ const AnimatedButton: React.FC<AnimatedButtonProps> = ({
   type = 'button'
 }) => {
   const [ripples, setRipples] = useState<Array<{ id: number; x: number; y: number }>>([]);
+  const nextRippleIdRef = useRef(0);
+  const timeoutIdsRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    const timeoutIds = timeoutIdsRef.current;
+    return () => {
+      timeoutIds.forEach(id => window.clearTimeout(id));
+    };
+  }, []);
 
   const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (disabled || loading) return;
@@ -35,13 +44,15 @@ const AnimatedButton: React.FC<AnimatedButtonProps> = ({
       const rect = e.currentTarget.getBoundingClientRect();
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
-      const newRipple = { id: Date.now(), x, y };
-      
+      const newRipple = { id: nextRippleIdRef.current++, x, y };
+
       setRipples(prev => [...prev, newRipple]);
-      
-      setTimeout(() => {
+
+      const timeoutId = window.setTimeout(() => {
         setRipples(prev => prev.filter(r => r.id !== newRipple.id));
+        timeoutIdsRef.current = timeoutIdsRef.current.filter(id => id !== timeoutId);
       }, 600);
+      timeoutIdsRef.current.push(timeoutId);
     }
 
     onClick?.();
@@ -67,22 +78,12 @@ const AnimatedButton: React.FC<AnimatedButtonProps> = ({
       className={`${baseClasses} ${variantClasses[variant]} ${sizeClasses[size]} ${className}`}
       onClick={handleClick}
       disabled={disabled || loading}
-      whileHover={{ scale: disabled ? 1 : 1.05 }}
-      whileTap={{ scale: disabled ? 1 : 0.95 }}
+      whileHover={{ scale: disabled || loading ? 1 : 1.05 }}
+      whileTap={{ scale: disabled || loading ? 1 : 0.95 }}
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.3 }}
     >
-      {/* Shine effect for primary buttons */}
-      {variant === 'primary' && (
-        <motion.div
-          className="absolute inset-0 bg-gradient-to-r from-transparent via-white/20 to-transparent opacity-0"
-          whileHover={{ opacity: 1, x: ['-100%', '100%'] }}
-          transition={{ duration: 0.6, ease: 'easeInOut' }}
-        />
-      )}
-
-      {/* Ripple effects */}
       {ripples.map(ripple => (
         <motion.span
           key={ripple.id}
@@ -99,7 +100,6 @@ const AnimatedButton: React.FC<AnimatedButtonProps> = ({
         />
       ))}
 
-      {/* Content */}
       <span className="relative flex items-center justify-center space-x-2">
         {loading ? (
           <motion.div
@@ -123,8 +123,7 @@ const AnimatedButton: React.FC<AnimatedButtonProps> = ({
         )}
       </span>
 
-      {/* Shimmer effect for primary buttons */}
-      {variant === 'primary' && !disabled && (
+      {variant === 'primary' && !disabled && !loading && (
         <motion.div
           className="absolute inset-0 bg-gradient-to-r from-transparent via-white/20 to-transparent -skew-x-12"
           initial={{ x: '-100%' }}

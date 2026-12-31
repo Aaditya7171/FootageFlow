@@ -15,16 +15,17 @@ import LoadingSpinner from './components/LoadingSpinner';
 import PasswordSetup from './components/PasswordSetup';
 import './components/lightswind.css';
 
-// Protected Route Component
+const PageLoader: React.FC = () => (
+  <div className="min-h-screen flex items-center justify-center">
+    <LoadingSpinner size="lg" />
+  </div>
+);
+
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
 
   if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <LoadingSpinner size="lg" />
-      </div>
-    );
+    return <PageLoader />;
   }
 
   if (!user) {
@@ -34,16 +35,11 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
   return <>{children}</>;
 };
 
-// Public Route Component (redirect if authenticated)
 const PublicRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
 
   if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <LoadingSpinner size="lg" />
-      </div>
-    );
+    return <PageLoader />;
   }
 
   if (user) {
@@ -60,7 +56,6 @@ function App() {
         <Router>
           <GlobalLayout>
             <Routes>
-              {/* Public Routes */}
               <Route
                 path="/login"
                 element={
@@ -79,7 +74,6 @@ function App() {
                 }
               />
 
-              {/* Protected Routes */}
               <Route
                 path="/dashboard"
                 element={
@@ -141,10 +135,7 @@ function App() {
                 }
               />
 
-              {/* Default redirect */}
               <Route path="/" element={<Navigate to="/dashboard" replace />} />
-
-              {/* 404 fallback */}
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>
           </GlobalLayout>

@@ -25,6 +25,31 @@ const AuthFormSimple: React.FC<AuthFormProps> = ({ mode, onToggleMode, onSuccess
   const [error, setError] = useState('');
   const [showForgotPassword, setShowForgotPassword] = useState(false);
 
+  const authenticateWithBackend = async (
+    endpoint: string,
+    payload: Record<string, string>,
+    fallbackError: string
+  ) => {
+    const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(payload)
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || fallbackError);
+    }
+
+    localStorage.setItem('token', data.token);
+    localStorage.setItem('user', JSON.stringify(data.user));
+
+    return data;
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
@@ -32,37 +57,22 @@ const AuthFormSimple: React.FC<AuthFormProps> = ({ mode, onToggleMode, onSuccess
 
     try {
       if (mode === 'login') {
-        // Firebase email/password login
         await firebaseAuthService.signInWithEmail(
           formData.emailOrUsername,
           formData.password
         );
 
-        // Get Firebase ID token
         const idToken = await firebaseAuthService.getIdToken();
 
         if (!idToken) {
           throw new Error('Failed to get authentication token');
         }
 
-        // Send to our backend
-        const response = await fetch(`${API_BASE_URL}/api/auth/firebase/google`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({ idToken })
-        });
-
-        const data = await response.json();
-
-        if (!response.ok) {
-          throw new Error(data.error || 'Login failed');
-        }
-
-        // Store token and user data
-        localStorage.setItem('token', data.token);
-        localStorage.setItem('user', JSON.stringify(data.user));
+        const data = await authenticateWithBackend(
+          '/api/auth/firebase/google',
+          { idToken },
+          'Login failed'
+        );
 
         onSuccess(data.user, data.token);
       } else {
@@ -70,53 +80,38 @@ const AuthFormSimple: React.FC<AuthFormProps> = ({ mode, onToggleMode, onSuccess
           throw new Error('Passwords do not match');
         }
 
-        // Firebase email/password registration
         await firebaseAuthService.createAccountWithEmail(
           formData.email,
           formData.password
         );
 
-        // Get Firebase ID token
         const idToken = await firebaseAuthService.getIdToken();
 
         if (!idToken) {
           throw new Error('Failed to get authentication token');
         }
 
-        // Send to our backend with username
-        const response = await fetch(`${API_BASE_URL}/api/auth/firebase/register`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
+        const data = await authenticateWithBackend(
+          '/api/auth/firebase/register',
+          {
             idToken,
             username: formData.username
-          })
-        });
-
-        const data = await response.json();
-
-        if (!response.ok) {
-          throw new Error(data.error || 'Registration failed');
-        }
-
-        // Store token and user data
-        localStorage.setItem('token', data.token);
-        localStorage.setItem('user', JSON.stringify(data.user));
+          },
+          'Registration failed'
+        );
 
         onSuccess(data.user, data.token);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Auth error:', err);
-      setError(err.message);
+      const message = err instanceof Error ? err.message : 'Authentication failed. Please try again.';
+      setError(message);
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const handleGoogleLogin = async () => {
-    // Prevent multiple clicks
     if (isSubmitting) {
       return;
     }
@@ -125,62 +120,43 @@ const AuthFormSimple: React.FC<AuthFormProps> = ({ mode, onToggleMode, onSuccess
       setIsSubmitting(true);
       setError('');
 
-      // Sign in with Firebase Google
       await firebaseAuthService.signInWithGoogle();
 
-      // Get Firebase ID token
       const idToken = await firebaseAuthService.getIdToken();
 
       if (!idToken) {
         throw new Error('Failed to get authentication token');
       }
 
-      // Send to our backend
-      const response = await fetch(`${API_BASE_URL}/api/auth/firebase/google`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ idToken })
-      });
+      const data = await authenticateWithBackend(
+        '/api/auth/firebase/google',
+        { idToken },
+        'Authentication failed'
+      );
 
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || 'Authentication failed');
-      }
-
-      // Store token and user data
-      localStorage.setItem('token', data.token);
-      localStorage.setItem('user', JSON.stringify(data.user));
-
-      // Check if user needs password setup
       if (data.user.needsPasswordSetup) {
-        // Redirect to password setup
         window.location.href = '/password-setup';
         return;
       }
 
-      // Call success callback
       onSuccess(data.user, data.token);
 
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Google login error:', err);
+      const message = err instanceof Error ? err.message : '';
 
-      // Handle different types of errors
-      if (err.message.includes('cancelled') || err.message.includes('closed')) {
-        // User cancelled - don't show error
+      if (message.includes('cancelled') || message.includes('closed')) {
         return;
-      } else if (err.message.includes('Firebase authentication not configured')) {
+      } else if (message.includes('Firebase authentication not configured')) {
         setError('Authentication service is not configured. Please contact support.');
-      } else if (err.message.includes('Cross-Origin-Opener-Policy') || err.message.includes('window.closed')) {
+      } else if (message.includes('Cross-Origin-Opener-Policy') || message.includes('window.closed')) {
         setError('Browser security settings are blocking sign-in. Please try refreshing the page and try again.');
-      } else if (err.message.includes('popup-blocked')) {
+      } else if (message.includes('popup-blocked')) {
         setError('Pop-ups are blocked. Please allow pop-ups for this site and try again.');
-      } else if (err.message.includes('network')) {
+      } else if (message.includes('network')) {
         setError('Network error. Please check your connection and try again.');
       } else {
-        setError(err.message || 'Google authentication failed. Please try again.');
+        setError(message || 'Google authentication failed. Please try again.');
       }
     } finally {
       setIsSubmitting(false);
@@ -191,10 +167,7 @@ const AuthFormSimple: React.FC<AuthFormProps> = ({ mode, onToggleMode, onSuccess
     return (
       <ForgotPassword
         onBack={() => setShowForgotPassword(false)}
-        onComplete={() => {
-          setShowForgotPassword(false);
-          // Could show a success message here
-        }}
+        onComplete={() => setShowForgotPassword(false)}
       />
     );
   }
@@ -233,7 +206,6 @@ const AuthFormSimple: React.FC<AuthFormProps> = ({ mode, onToggleMode, onSuccess
 
           {mode === 'signup' && (
             <>
-              {/* Username Field */}
               <div className="space-y-2">
                 <label className="block text-sm font-medium text-white/90">Username</label>
                 <div className="relative">
@@ -242,14 +214,13 @@ const AuthFormSimple: React.FC<AuthFormProps> = ({ mode, onToggleMode, onSuccess
                     type="text"
                     value={formData.username}
                     onChange={(e) => setFormData(prev => ({ ...prev, username: e.target.value }))}
-                    className="w-full pl-10 pr-10 py-3 rounded-xl backdrop-blur-md border transition-all duration-300 bg-white/10 border-white/20 text-white placeholder-white/50 focus:bg-white/20 focus:border-white/40"
+                    className="w-full pl-10 pr-4 py-3 rounded-xl backdrop-blur-md border transition-all duration-300 bg-white/10 border-white/20 text-white placeholder-white/50 focus:bg-white/20 focus:border-white/40"
                     placeholder="Choose a username"
                     required
                   />
                 </div>
               </div>
 
-              {/* Email Field */}
               <div className="space-y-2">
                 <label className="block text-sm font-medium text-white/90">Email</label>
                 <div className="relative">
@@ -258,7 +229,7 @@ const AuthFormSimple: React.FC<AuthFormProps> = ({ mode, onToggleMode, onSuccess
                     type="email"
                     value={formData.email}
                     onChange={(e) => setFormData(prev => ({ ...prev, email: e.target.value }))}
-                    className="w-full pl-10 pr-10 py-3 rounded-xl backdrop-blur-md border transition-all duration-300 bg-white/10 border-white/20 text-white placeholder-white/50 focus:bg-white/20 focus:border-white/40"
+                    className="w-full pl-10 pr-4 py-3 rounded-xl backdrop-blur-md border transition-all duration-300 bg-white/10 border-white/20 text-white placeholder-white/50 focus:bg-white/20 focus:border-white/40"
                     placeholder="Enter your email"
                     required
                   />
@@ -284,7 +255,6 @@ const AuthFormSimple: React.FC<AuthFormProps> = ({ mode, onToggleMode, onSuccess
             </div>
           )}
 
-          {/* Password Field */}
           <div className="space-y-2">
             <label className="block text-sm font-medium text-white/90">Password</label>
             <div className="relative">
@@ -299,6 +269,7 @@ const AuthFormSimple: React.FC<AuthFormProps> = ({ mode, onToggleMode, onSuccess
               />
               <button
                 type="button"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
                 onClick={() => setShowPassword(!showPassword)}
                 className="absolute right-3 top-1/2 transform -translate-y-1/2 transition-colors text-white/50 hover:text-white/80"
               >
@@ -322,6 +293,7 @@ const AuthFormSimple: React.FC<AuthFormProps> = ({ mode, onToggleMode, onSuccess
                 />
                 <button
                   type="button"
+                  aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
                   onClick={() => setShowConfirmPassword(!showConfirmPassword)}
                   className="absolute right-3 top-1/2 transform -translate-y-1/2 transition-colors text-white/50 hover:text-white/80"
                 >
@@ -331,7 +303,6 @@ const AuthFormSimple: React.FC<AuthFormProps> = ({ mode, onToggleMode, onSuccess
             </div>
           )}
 
-          {/* Forgot Password Link (Login only) */}
           {mode === 'login' && (
             <div className="text-right">
               <button
@@ -344,7 +315,6 @@ const AuthFormSimple: React.FC<AuthFormProps> = ({ mode, onToggleMode, onSuccess
             </div>
           )}
 
-          {/* Submit Button */}
           <motion.button
             type="submit"
             disabled={isSubmitting}
@@ -365,7 +335,6 @@ const AuthFormSimple: React.FC<AuthFormProps> = ({ mode, onToggleMode, onSuccess
             )}
           </motion.button>
 
-          {/* Divider */}
           <div className="relative">
             <div className="absolute inset-0 flex items-center">
               <div className="w-full border-t border-white/20"></div>
@@ -375,11 +344,11 @@ const AuthFormSimple: React.FC<AuthFormProps> = ({ mode, onToggleMode, onSuccess
             </div>
           </div>
 
-          {/* Google OAuth Button */}
           <motion.button
             type="button"
+            disabled={isSubmitting}
             onClick={handleGoogleLogin}
-            className="w-full py-3 px-6 rounded-xl font-semibold backdrop-blur-md border transition-all duration-300 bg-white/10 border-white/20 text-white hover:bg-white/20"
+            className="w-full py-3 px-6 rounded-xl font-semibold backdrop-blur-md border transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed bg-white/10 border-white/20 text-white hover:bg-white/20"
             whileHover={{ scale: 1.02 }}
             whileTap={{ scale: 0.98 }}
           >
@@ -394,7 +363,6 @@ const AuthFormSimple: React.FC<AuthFormProps> = ({ mode, onToggleMode, onSuccess
             </div>
           </motion.button>
 
-          {/* Toggle Mode */}
           <div className="text-center">
             <button
               type="button"

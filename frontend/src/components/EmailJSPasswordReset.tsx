@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Mail, Lock, Eye, EyeOff, ArrowLeft, CheckCircle, AlertCircle } from 'lucide-react';
 import AnimatedButton from './AnimatedButton';
@@ -29,6 +29,35 @@ const EmailJSPasswordReset: React.FC<EmailJSPasswordResetProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const completeTimeoutRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (completeTimeoutRef.current !== null) {
+        window.clearTimeout(completeTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  const postAuthRequest = async (
+    endpoint: string,
+    payload: Record<string, string>,
+    fallbackError: string
+  ) => {
+    const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || fallbackError);
+    }
+
+    return data;
+  };
 
   const handleSendOTP = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -36,25 +65,16 @@ const EmailJSPasswordReset: React.FC<EmailJSPasswordResetProps> = ({
     setError('');
 
     try {
-      // First, verify the email exists in our system
-      const response = await fetch(`${API_BASE_URL}/api/auth/forgot-password`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: formData.email })
-      });
+      await postAuthRequest(
+        '/api/auth/forgot-password',
+        { email: formData.email.trim() },
+        'Failed to send OTP'
+      );
 
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to send OTP');
-      }
-
-      // If backend validation passes, we can proceed to next step
-      // The backend will handle OTP generation and storage
       setStep('otp');
       setSuccess('OTP sent to your email address');
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to send OTP');
     } finally {
       setIsSubmitting(false);
     }
@@ -66,26 +86,19 @@ const EmailJSPasswordReset: React.FC<EmailJSPasswordResetProps> = ({
     setError('');
 
     try {
-      // Verify OTP with backend
-      const response = await fetch(`${API_BASE_URL}/api/auth/verify-reset-otp`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: formData.email,
-          otp: formData.otp
-        })
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || 'Invalid OTP');
-      }
+      await postAuthRequest(
+        '/api/auth/verify-reset-otp',
+        {
+          email: formData.email.trim(),
+          otp: formData.otp.trim()
+        },
+        'Invalid OTP'
+      );
 
       setStep('password');
       setSuccess('OTP verified successfully');
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Invalid OTP');
     } finally {
       setIsSubmitting(false);
     }
@@ -109,29 +122,23 @@ const EmailJSPasswordReset: React.FC<EmailJSPasswordResetProps> = ({
     }
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/auth/reset-password`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: formData.email,
-          otp: formData.otp,
+      await postAuthRequest(
+        '/api/auth/reset-password',
+        {
+          email: formData.email.trim(),
+          otp: formData.otp.trim(),
           newPassword: formData.newPassword,
           confirmPassword: formData.confirmPassword
-        })
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || 'Password reset failed');
-      }
+        },
+        'Password reset failed'
+      );
 
       setSuccess('Password reset successfully!');
-      setTimeout(() => {
+      completeTimeoutRef.current = window.setTimeout(() => {
         onComplete();
       }, 2000);
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Password reset failed');
     } finally {
       setIsSubmitting(false);
     }
@@ -147,10 +154,9 @@ const EmailJSPasswordReset: React.FC<EmailJSPasswordResetProps> = ({
     setSuccess('');
   };
 
-  if (!isOpen) return null;
-
   return (
     <AnimatePresence>
+      {isOpen && (
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
@@ -165,7 +171,6 @@ const EmailJSPasswordReset: React.FC<EmailJSPasswordResetProps> = ({
           className="bg-black/20 backdrop-blur-xl border border-white/10 rounded-2xl p-8 max-w-md w-full"
           onClick={(e) => e.stopPropagation()}
         >
-          {/* Header */}
           <div className="text-center mb-6">
             <div className="w-16 h-16 bg-gradient-to-r from-blue-500 to-purple-500 rounded-full flex items-center justify-center mx-auto mb-4">
               <Lock className="w-8 h-8 text-white" />
@@ -182,9 +187,9 @@ const EmailJSPasswordReset: React.FC<EmailJSPasswordResetProps> = ({
             </p>
           </div>
 
-          {/* Back Button */}
           {step !== 'email' && (
             <button
+              type="button"
               onClick={handleBack}
               className="flex items-center space-x-2 text-white/70 hover:text-white mb-4 transition-colors"
             >
@@ -193,7 +198,6 @@ const EmailJSPasswordReset: React.FC<EmailJSPasswordResetProps> = ({
             </button>
           )}
 
-          {/* Error/Success Messages */}
           <AnimatePresence>
             {error && (
               <motion.div
@@ -219,7 +223,6 @@ const EmailJSPasswordReset: React.FC<EmailJSPasswordResetProps> = ({
             )}
           </AnimatePresence>
 
-          {/* Email Step */}
           {step === 'email' && (
             <form onSubmit={handleSendOTP} className="space-y-4">
               <div>
@@ -248,15 +251,15 @@ const EmailJSPasswordReset: React.FC<EmailJSPasswordResetProps> = ({
             </form>
           )}
 
-          {/* OTP Step */}
           {step === 'otp' && (
             <form onSubmit={handleVerifyOTP} className="space-y-4">
               <div>
                 <label className="block text-sm font-medium text-white/90 mb-2">Verification Code</label>
                 <input
                   type="text"
+                  inputMode="numeric"
                   value={formData.otp}
-                  onChange={(e) => setFormData(prev => ({ ...prev, otp: e.target.value }))}
+                  onChange={(e) => setFormData(prev => ({ ...prev, otp: e.target.value.replace(/\D/g, '') }))}
                   className="w-full px-4 py-3 rounded-xl backdrop-blur-md border transition-all duration-300 bg-white/10 border-white/20 text-white placeholder-white/50 focus:bg-white/20 focus:border-white/40 text-center text-2xl tracking-widest"
                   placeholder="000000"
                   maxLength={6}
@@ -278,7 +281,6 @@ const EmailJSPasswordReset: React.FC<EmailJSPasswordResetProps> = ({
             </form>
           )}
 
-          {/* Password Step */}
           {step === 'password' && (
             <form onSubmit={handleResetPassword} className="space-y-4">
               <div>
@@ -295,6 +297,7 @@ const EmailJSPasswordReset: React.FC<EmailJSPasswordResetProps> = ({
                   />
                   <button
                     type="button"
+                    aria-label={showPasswords.new ? 'Hide new password' : 'Show new password'}
                     onClick={() => setShowPasswords(prev => ({ ...prev, new: !prev.new }))}
                     className="absolute right-3 top-1/2 transform -translate-y-1/2 text-white/50 hover:text-white/70"
                   >
@@ -317,6 +320,7 @@ const EmailJSPasswordReset: React.FC<EmailJSPasswordResetProps> = ({
                   />
                   <button
                     type="button"
+                    aria-label={showPasswords.confirm ? 'Hide confirm password' : 'Show confirm password'}
                     onClick={() => setShowPasswords(prev => ({ ...prev, confirm: !prev.confirm }))}
                     className="absolute right-3 top-1/2 transform -translate-y-1/2 text-white/50 hover:text-white/70"
                   >
@@ -336,8 +340,8 @@ const EmailJSPasswordReset: React.FC<EmailJSPasswordResetProps> = ({
             </form>
           )}
 
-          {/* Close Button */}
           <button
+            type="button"
             onClick={onClose}
             className="w-full mt-4 py-2 text-white/70 hover:text-white transition-colors text-sm"
           >
@@ -345,6 +349,7 @@ const EmailJSPasswordReset: React.FC<EmailJSPasswordResetProps> = ({
           </button>
         </motion.div>
       </motion.div>
+      )}
     </AnimatePresence>
   );
 };
