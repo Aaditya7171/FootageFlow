@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Mail, ArrowRight, ArrowLeft, Shield, Eye, EyeOff, Lock } from 'lucide-react';
 import { API_BASE_URL } from '../config/api';
@@ -22,6 +22,35 @@ const ForgotPassword: React.FC<ForgotPasswordProps> = ({ onBack, onComplete }) =
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const completeTimeoutRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (completeTimeoutRef.current !== null) {
+        window.clearTimeout(completeTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  const postAuthRequest = async (
+    endpoint: string,
+    payload: Record<string, string>,
+    fallbackError: string
+  ) => {
+    const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || fallbackError);
+    }
+
+    return data;
+  };
 
   const handleSendOTP = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -29,29 +58,25 @@ const ForgotPassword: React.FC<ForgotPasswordProps> = ({ onBack, onComplete }) =
     setError('');
     setSuccess('');
 
+    const email = formData.email.trim();
+
     try {
-      const response = await fetch(`${API_BASE_URL}/api/auth/forgot-password`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: formData.email })
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to send password reset request');
-      }
+      const data = await postAuthRequest(
+        '/api/auth/forgot-password',
+        { email },
+        'Failed to send password reset request'
+      );
 
       if (data.provider === 'firebase') {
-        await firebaseAuthService.sendPasswordReset(formData.email);
+        await firebaseAuthService.sendPasswordReset(email);
         setSuccess('Password reset email sent via Firebase. Please check your inbox and sign in with your new password.');
         return;
       }
 
       setSuccess(data.message || 'If an account exists with this email, a verification code has been sent.');
       setStep('otp');
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to send password reset request');
     } finally {
       setIsSubmitting(false);
     }
@@ -64,24 +89,19 @@ const ForgotPassword: React.FC<ForgotPasswordProps> = ({ onBack, onComplete }) =
     setSuccess('');
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/auth/verify-reset-otp`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: formData.email,
-          otp: formData.otp
-        })
-      });
-
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || 'Invalid or expired OTP');
-      }
+      await postAuthRequest(
+        '/api/auth/verify-reset-otp',
+        {
+          email: formData.email.trim(),
+          otp: formData.otp.trim()
+        },
+        'Invalid or expired OTP'
+      );
 
       setSuccess('OTP verified. Please choose a new password.');
       setStep('reset');
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Invalid or expired OTP');
     } finally {
       setIsSubmitting(false);
     }
@@ -94,29 +114,23 @@ const ForgotPassword: React.FC<ForgotPasswordProps> = ({ onBack, onComplete }) =
     setSuccess('');
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/auth/reset-password`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: formData.email,
-          otp: formData.otp,
+      await postAuthRequest(
+        '/api/auth/reset-password',
+        {
+          email: formData.email.trim(),
+          otp: formData.otp.trim(),
           newPassword: formData.newPassword,
           confirmPassword: formData.confirmPassword
-        })
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || 'Password reset failed');
-      }
+        },
+        'Password reset failed'
+      );
 
       setSuccess('Password reset successfully!');
-      setTimeout(() => {
+      completeTimeoutRef.current = window.setTimeout(() => {
         onComplete();
       }, 2000);
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Password reset failed');
     } finally {
       setIsSubmitting(false);
     }
@@ -154,7 +168,7 @@ const ForgotPassword: React.FC<ForgotPasswordProps> = ({ onBack, onComplete }) =
             type="email"
             value={formData.email}
             onChange={(e) => setFormData(prev => ({ ...prev, email: e.target.value }))}
-            className="w-full pl-10 py-3 rounded-xl backdrop-blur-md border transition-all duration-300 bg-white/10 border-white/20 text-white placeholder-white/50 focus:bg-white/20 focus:border-white/40"
+            className="w-full pl-10 pr-4 py-3 rounded-xl backdrop-blur-md border transition-all duration-300 bg-white/10 border-white/20 text-white placeholder-white/50 focus:bg-white/20 focus:border-white/40"
             placeholder="Enter your email address"
             required
           />
@@ -210,10 +224,17 @@ const ForgotPassword: React.FC<ForgotPasswordProps> = ({ onBack, onComplete }) =
         </div>
       )}
 
+      {success && (
+        <div className="p-3 rounded-lg bg-green-500/20 border border-green-500/30 text-green-200 text-sm">
+          {success}
+        </div>
+      )}
+
       <div className="space-y-2">
         <label className="block text-sm font-medium text-white/90">Verification Code</label>
         <input
           type="text"
+          inputMode="numeric"
           value={formData.otp}
           onChange={(e) => setFormData(prev => ({ ...prev, otp: e.target.value.replace(/\D/g, '').slice(0, 6) }))}
           className="w-full py-3 px-4 rounded-xl backdrop-blur-md border transition-all duration-300 bg-white/10 border-white/20 text-white placeholder-white/50 focus:bg-white/20 focus:border-white/40 text-center text-2xl tracking-widest"
@@ -225,7 +246,7 @@ const ForgotPassword: React.FC<ForgotPasswordProps> = ({ onBack, onComplete }) =
 
       <motion.button
         type="submit"
-        disabled={formData.otp.length !== 6}
+        disabled={isSubmitting || formData.otp.length !== 6}
         className="w-full py-3 px-6 rounded-xl font-semibold backdrop-blur-md border transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed bg-blue-500/80 border-blue-400 text-white hover:bg-blue-600/80"
         whileHover={{ scale: 1.02 }}
         whileTap={{ scale: 0.98 }}
@@ -285,6 +306,7 @@ const ForgotPassword: React.FC<ForgotPasswordProps> = ({ onBack, onComplete }) =
           />
           <button
             type="button"
+            aria-label={showPassword ? 'Hide password' : 'Show password'}
             onClick={() => setShowPassword(!showPassword)}
             className="absolute right-3 top-1/2 transform -translate-y-1/2 transition-colors text-white/50 hover:text-white/80"
           >
@@ -307,6 +329,7 @@ const ForgotPassword: React.FC<ForgotPasswordProps> = ({ onBack, onComplete }) =
           />
           <button
             type="button"
+            aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
             onClick={() => setShowConfirmPassword(!showConfirmPassword)}
             className="absolute right-3 top-1/2 transform -translate-y-1/2 transition-colors text-white/50 hover:text-white/80"
           >

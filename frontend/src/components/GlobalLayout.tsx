@@ -8,7 +8,6 @@ interface GlobalLayoutProps {
 const GlobalLayout: React.FC<GlobalLayoutProps> = ({ children }) => {
   return (
     <div className="relative min-h-screen w-full overflow-hidden">
-      {/* Shader Background - Fixed and behind everything */}
       <div className="fixed inset-0 z-0">
         <ShaderBackground
           color="#3b82f6"
@@ -17,7 +16,6 @@ const GlobalLayout: React.FC<GlobalLayoutProps> = ({ children }) => {
         />
       </div>
 
-      {/* Content Layer */}
       <div className="relative z-10 min-h-screen">
         {children}
       </div>

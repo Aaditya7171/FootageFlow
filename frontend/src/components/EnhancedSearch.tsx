@@ -54,31 +54,39 @@ const EnhancedSearch: React.FC<EnhancedSearchProps> = ({ onResultSelect }) => {
   }, []);
 
   useEffect(() => {
-    const delayedSearch = setTimeout(() => {
-      if (query.trim()) {
-        performSearch();
-      } else {
-        setResults([]);
+    const trimmedQuery = query.trim();
+    if (!trimmedQuery) {
+      setResults([]);
+      setLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const delayedSearch = window.setTimeout(async () => {
+      try {
+        setLoading(true);
+        const response = await axios.get('/api/ai/search', {
+          params: { query: trimmedQuery, type: selectedType },
+          signal: controller.signal
+        });
+        setResults(Array.isArray(response.data?.results) ? response.data.results : []);
+      } catch (error) {
+        if (!axios.isCancel(error)) {
+          console.error('Search error:', error);
+          setResults([]);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       }
     }, 300);
 
-    return () => clearTimeout(delayedSearch);
+    return () => {
+      window.clearTimeout(delayedSearch);
+      controller.abort();
+    };
   }, [query, selectedType]);
-
-  const performSearch = async () => {
-    try {
-      setLoading(true);
-      const response = await axios.get('/api/ai/search', {
-        params: { query, type: selectedType }
-      });
-      setResults(response.data.results);
-    } catch (error) {
-      console.error('Search error:', error);
-      setResults([]);
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleInputFocus = () => {
     setIsExpanded(true);
@@ -111,7 +119,6 @@ const EnhancedSearch: React.FC<EnhancedSearchProps> = ({ onResultSelect }) => {
 
   return (
     <div ref={searchRef} className="relative w-full max-w-2xl">
-      {/* Search Input */}
       <motion.div
         className={`relative spotlight transition-all duration-300 ${isExpanded ? 'shadow-lg' : 'shadow-md'
           }`}
@@ -132,6 +139,8 @@ const EnhancedSearch: React.FC<EnhancedSearchProps> = ({ onResultSelect }) => {
           <div className="absolute right-2 top-1/2 transform -translate-y-1/2 flex items-center space-x-2">
             {query && (
               <motion.button
+                type="button"
+                aria-label="Clear search"
                 initial={{ scale: 0 }}
                 animate={{ scale: 1 }}
                 onClick={clearSearch}
@@ -142,6 +151,8 @@ const EnhancedSearch: React.FC<EnhancedSearchProps> = ({ onResultSelect }) => {
             )}
 
             <motion.button
+              type="button"
+              aria-label="Toggle search filters"
               onClick={() => setShowFilters(!showFilters)}
               className={`p-2 rounded-full transition-all duration-200 ${showFilters
                   ? 'bg-primary-500 text-white'
@@ -155,7 +166,6 @@ const EnhancedSearch: React.FC<EnhancedSearchProps> = ({ onResultSelect }) => {
           </div>
         </div>
 
-        {/* Loading indicator */}
         {loading && (
           <motion.div
             initial={{ opacity: 0 }}
@@ -167,7 +177,6 @@ const EnhancedSearch: React.FC<EnhancedSearchProps> = ({ onResultSelect }) => {
         )}
       </motion.div>
 
-      {/* Filters */}
       <AnimatePresence>
         {showFilters && (
           <motion.div
@@ -182,6 +191,7 @@ const EnhancedSearch: React.FC<EnhancedSearchProps> = ({ onResultSelect }) => {
                 const Icon = type.icon;
                 return (
                   <motion.button
+                    type="button"
                     key={type.value}
                     onClick={() => setSelectedType(type.value)}
                     className={`flex items-center space-x-2 px-3 py-2 rounded-full text-sm transition-all duration-200 ${selectedType === type.value
@@ -201,7 +211,6 @@ const EnhancedSearch: React.FC<EnhancedSearchProps> = ({ onResultSelect }) => {
         )}
       </AnimatePresence>
 
-      {/* Search Results */}
       <AnimatePresence>
         {isExpanded && (query || results.length > 0) && (
           <motion.div
@@ -230,7 +239,6 @@ const EnhancedSearch: React.FC<EnhancedSearchProps> = ({ onResultSelect }) => {
                 className="p-4 hover:bg-neutral-50 cursor-pointer border-b border-neutral-100 last:border-b-0 transition-colors duration-200"
               >
                 <div className="flex items-start space-x-4">
-                  {/* Thumbnail */}
                   <div className="w-16 h-12 bg-neutral-200 rounded overflow-hidden flex-shrink-0">
                     {result.thumbnailUrl ? (
                       <img
@@ -245,7 +253,6 @@ const EnhancedSearch: React.FC<EnhancedSearchProps> = ({ onResultSelect }) => {
                     )}
                   </div>
 
-                  {/* Content */}
                   <div className="flex-1 min-w-0">
                     <div className="flex items-start justify-between mb-1">
                       <h4 className="font-medium text-neutral-900 truncate">{result.title}</h4>
@@ -265,7 +272,6 @@ const EnhancedSearch: React.FC<EnhancedSearchProps> = ({ onResultSelect }) => {
                       <p className="text-sm text-neutral-700 truncate mb-2">{result.description}</p>
                     )}
 
-                    {/* Tags */}
                     {result.tags.length > 0 && (
                       <div className="flex flex-wrap gap-1">
                         {result.tags.slice(0, 3).map((tag) => (
