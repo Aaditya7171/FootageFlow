@@ -10,17 +10,14 @@
   <link rel="apple-touch-icon" href="/footage-flow.png" />
   <link rel="manifest" href="/manifest.json" />
 
-  <!-- Preconnect to external domains for better performance -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
-  <!-- Inter font -->
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 
   <title>FootageFlow - AI Video Management</title>
 
   <style>
-    /* Loading screen styles */
     #loading-screen {
       position: fixed;
       top: 0;
@@ -101,7 +98,6 @@
       }
     }
 
-    /* Hide scrollbar during loading */
     body.loading {
       overflow: hidden;
     }
@@ -111,7 +107,6 @@
 <body class="loading">
   <noscript>You need to enable JavaScript to run this app.</noscript>
 
-  <!-- Loading Screen -->
   <div id="loading-screen">
     <div class="loading-logo">
       <img src="/footage-flow.png" alt="FootageFlow" style="width: 48px; height: 48px;" />
@@ -125,37 +120,23 @@
   <script type="module" src="/src/index.tsx"></script>
 
   <script>
-    // Hide loading screen when React app loads
+    function hideLoadingScreen() {
+      const loadingScreen = document.getElementById('loading-screen');
+      if (!loadingScreen) return;
+
+      loadingScreen.classList.add('fade-out');
+      document.body.classList.remove('loading');
+
+      window.setTimeout(function () {
+        loadingScreen.remove();
+      }, 500);
+    }
+
     window.addEventListener('load', function () {
-      setTimeout(function () {
-        const loadingScreen = document.getElementById('loading-screen');
-        const body = document.body;
-
-        if (loadingScreen) {
-          loadingScreen.classList.add('fade-out');
-          body.classList.remove('loading');
-
-          setTimeout(function () {
-            loadingScreen.remove();
-          }, 500);
-        }
-      }, 1000); // Show loading for at least 1 second
+      window.setTimeout(hideLoadingScreen, 1000);
     });
 
-    // Fallback: hide loading screen after 5 seconds
-    setTimeout(function () {
-      const loadingScreen = document.getElementById('loading-screen');
-      const body = document.body;
-
-      if (loadingScreen) {
-        loadingScreen.classList.add('fade-out');
-        body.classList.remove('loading');
-
-        setTimeout(function () {
-          loadingScreen.remove();
-        }, 500);
-      }
-    }, 5000);
+    window.setTimeout(hideLoadingScreen, 5000);
   </script>
 </body>
 
